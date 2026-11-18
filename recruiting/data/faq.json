@@ -1,0 +1,58 @@
+{
+  "topics": [
+    {
+      "id": "recruitment-process",
+      "title": "Recruitment process",
+      "keywords": ["recruitment process", "hiring process", "interview process", "selection process", "how do you hire", "stages", "rounds", "screening"],
+      "answer": "The recruitment process begins with an initial resume screening where we match candidates' skills and experience with the job requirements and our company values.\n\nNext, shortlisted candidates are invited for technical assessments and interviews with team members. These sessions help us evaluate both technical abilities and cultural fit within our collaborative environment.\n\nFinally, after the interviews, our HR team reviews all feedback and communicates the next steps. This process ensures a transparent and smooth experience while selecting the best talent for our team."
+    },
+    {
+      "id": "company-culture",
+      "title": "Company culture",
+      "keywords": ["company culture", "culture", "values", "work environment", "offices", "locations", "mentoring", "diversity", "women in leadership"],
+      "answer": "We are a global organization with offices in Atlanta, GA, Austin, TX, and key international locations including India, Malaysia, Canada, Costa Rica, and the UAE, serving clients from Japan to Mexico. Our success is driven by a culture deeply rooted in the values established by our founder, which guide our business and purpose.\n\nOur growth is fueled by a commitment to excellence and a strong focus on people's development. We invest in our teams through robust learning and mentoring programs that foster leadership, innovation, and integrity.\n\nOur flagship initiatives, such as the SOAR Mentoring Program for Women, the PROPEL Leadership Mentoring Initiative for next-generation leaders, and IGNITE for emerging leaders, are tailored to achieve distinct outcomes. Partnering with premier business schools in India supports our UN SDG commitment to elevate women employees into leadership roles, reflecting our dedication to lasting impact and inclusive growth."
+    },
+    {
+      "id": "job-benefits",
+      "title": "Job benefits",
+      "keywords": ["job benefits", "benefits", "salary", "compensation", "health insurance", "paid time off", "leave", "training", "certifications", "work life balance", "perks"],
+      "answer": "We offer robust professional development opportunities, including training programs, certifications, and workshops to keep employees at the forefront of the tech industry.\n\nWe also provide competitive compensation with performance incentives, comprehensive health benefits, paid time off, and retirement plans, ensuring financial stability and work-life balance.\n\nA supportive and inclusive culture is at our core, with flexible work options, team-building initiatives, and recognition programs that foster innovation and personal growth."
+    },
+    {
+      "id": "next-steps",
+      "title": "Next steps after applying",
+      "keywords": ["next steps", "after applying", "what happens next", "after i apply", "when will i hear", "follow up", "timeline", "response time"],
+      "answer": "After screening your resume, our HR team reviews your application in greater detail to ensure it aligns with our current needs and values. They evaluate your qualifications, experience, and how well you match the job requirements to determine the best fit for the team.\n\nIf you are shortlisted, we will contact you by email to schedule the next round. You can check your current status at any time from the Job Match page or by asking me \"What is my application status?\""
+    },
+    {
+      "id": "apply",
+      "title": "How to apply",
+      "keywords": ["apply", "submit resume", "upload resume", "send my cv", "how to apply", "application"],
+      "answer": "Sign in with a candidate account, open Job Match and upload your resume (PDF, DOCX or TXT, up to the size limit shown on the page). It is added to our talent pool so recruiters can consider you for open roles. Uploading a new file replaces your previous resume."
+    },
+    {
+      "id": "improve-resume",
+      "title": "Improving your resume",
+      "keywords": ["improve resume", "better resume", "resume tips", "ats", "match score", "increase score", "keywords", "format"],
+      "answer": "Use a clear, single-column layout with standard headings (Summary, Experience, Education, Skills, Projects). List the tools and skills you have actually used, and mirror the wording of the job description where it is true for you. In Job Match you can paste a job description to see your match score, matched skills and missing skills. The Resume Builder and AI Studio can help you rewrite and analyse your resume."
+    },
+    {
+      "id": "match-score",
+      "title": "How matching works",
+      "keywords": ["how is my score calculated", "matching", "score", "similarity", "ranking", "how do you rank", "shortlisting"],
+      "answer": "Resumes are compared with a job description using a transparent score: skills match (the job's skills found in your resume), overall text similarity (TF-IDF), years of experience against what the job asks for, project relevance and location. Parts the job does not specify are left out of the calculation. Scores are an aid for recruiters; people review every shortlist."
+    },
+    {
+      "id": "privacy",
+      "title": "Privacy of your data",
+      "keywords": ["privacy", "data", "delete my resume", "who can see", "personal information", "gdpr", "security"],
+      "answer": "Your resume is visible only to you and to recruiters using this platform. You can replace or delete your resume at any time from the Job Match page, which removes the stored file and the extracted details."
+    },
+    {
+      "id": "resume-builder",
+      "title": "Using the Resume Builder",
+      "keywords": ["resume builder", "build a resume", "create resume", "template", "export", "pdf", "docx", "download resume"],
+      "answer": "Open Dashboard to build a resume in four steps: details, preview, template and finalize. You can import an existing PDF or DOCX to pre-fill the form, choose from 20 templates and accent colours, and export to PDF, DOCX, JSON or TXT. Your parsed Job Match resume can also be opened in the builder with one click."
+    }
+  ]
+}

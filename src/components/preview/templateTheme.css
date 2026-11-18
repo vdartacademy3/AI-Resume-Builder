@@ -1,0 +1,10 @@
+.resume-theme {
+  --resume-primary: var(--accent);
+  --resume-primary-foreground: #ffffff;
+  --resume-soft: color-mix(in srgb, var(--resume-primary) 8%, white);
+}
+
+.resume-theme .rd {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
