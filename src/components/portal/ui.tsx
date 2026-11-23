@@ -1,16 +1,25 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
+  Award,
   Ban,
+  BriefcaseBusiness,
+  CalendarCheck,
   CalendarClock,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   CircleDot,
+  ClipboardCheck,
   Clock3,
+  FileSignature,
   Gift,
+  Handshake,
   Loader2,
+  Mail,
   PartyPopper,
+  PauseCircle,
+  Search,
   Star,
   Undo2,
 } from "lucide-react";
@@ -25,7 +34,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { ApplicationStatus } from "@/lib/portalApi";
+import { JOURNEY, statusLabel, type ApplicationStatus } from "@/lib/portalApi";
 import { cn } from "@/lib/utils";
 
 const APP_STATUS: Record<
@@ -38,12 +47,148 @@ const APP_STATUS: Record<
   applied: { variant: "secondary", icon: CircleDot },
   under_review: { variant: "default", icon: Clock3 },
   shortlisted: { variant: "success", icon: Star },
-  interview: { variant: "warning", icon: CalendarClock },
-  offered: { variant: "success", icon: Gift },
+  email_sent: { variant: "default", icon: Mail },
+  interview_scheduled: { variant: "warning", icon: CalendarClock },
+  interviewed: { variant: "default", icon: CalendarCheck },
+  assessment_pending: { variant: "warning", icon: ClipboardCheck },
+  selected: { variant: "success", icon: Award },
+  offer_sent: { variant: "success", icon: Gift },
+  offer_accepted: { variant: "success", icon: FileSignature },
   hired: { variant: "success", icon: PartyPopper },
   rejected: { variant: "destructive", icon: Ban },
+  on_hold: { variant: "outline", icon: PauseCircle },
   withdrawn: { variant: "outline", icon: Undo2 },
 };
+
+const JOB_STATUS_STYLE: Record<
+  string,
+  { variant: "success" | "default" | "outline" | "secondary"; icon: typeof CircleDot }
+> = {
+  open_to_work: { variant: "success", icon: Search },
+  open_to_offers: { variant: "default", icon: Handshake },
+  not_looking: { variant: "outline", icon: PauseCircle },
+  hired: { variant: "secondary", icon: BriefcaseBusiness },
+};
+
+/** A candidate's own job-search status, with an icon and text (never colour alone). */
+export function JobStatusBadge({ status, label }: { status: string; label?: string }) {
+  if (!status) return null;
+  const style = JOB_STATUS_STYLE[status] ?? JOB_STATUS_STYLE.open_to_work;
+  const Icon = style.icon;
+  return (
+    <Badge variant={style.variant}>
+      <Icon className="h-3 w-3" aria-hidden="true" />
+      {label || status.replace(/_/g, " ")}
+    </Badge>
+  );
+}
+
+/**
+ * The recruitment journey as a row of steps. Steps before the current one are done; rejected,
+ * on hold and withdrawn are shown as a branch at the last stage the candidate reached.
+ */
+export function StageTracker({
+  status,
+  history = [],
+  compact = false,
+}: {
+  status: ApplicationStatus;
+  history?: Array<{ status: string }>;
+  compact?: boolean;
+}) {
+  const offPath = !JOURNEY.includes(status);
+  // For rejected / on hold / withdrawn: the furthest forward stage reached before it.
+  const reached = offPath
+    ? Math.max(
+        0,
+        ...history
+          .map((entry) => JOURNEY.indexOf(entry.status as ApplicationStatus))
+          .filter((index) => index >= 0),
+      )
+    : JOURNEY.indexOf(status);
+  const percent = Math.round((reached / (JOURNEY.length - 1)) * 100);
+  return (
+    <div>
+      <div
+        role="progressbar"
+        aria-label={`Recruitment progress: ${statusLabel(status)}`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        className="flex items-center gap-1"
+      >
+        {JOURNEY.map((step, index) => {
+          const done = index < reached || (!offPath && index === reached);
+          const current = !offPath && index === reached;
+          return (
+            <span
+              key={step}
+              title={statusLabel(step)}
+              className={cn(
+                "h-1.5 flex-1 rounded-full transition-colors",
+                done ? "bg-primary" : "bg-muted",
+                current && "ring-2 ring-primary/30",
+                offPath && index === reached && status === "rejected" && "bg-destructive",
+                offPath && index === reached && status !== "rejected" && "bg-amber-500",
+              )}
+            />
+          );
+        })}
+      </div>
+      {!compact && (
+        <p className="mt-1.5 text-xs text-muted-foreground">
+          Step {Math.min(reached + 1, JOURNEY.length)} of {JOURNEY.length} ·{" "}
+          {offPath ? (
+            <>
+              {statusLabel(status)} after {statusLabel(JOURNEY[reached])}
+            </>
+          ) : (
+            <>
+              {statusLabel(status)}
+              {reached < JOURNEY.length - 1 && <> · next: {statusLabel(JOURNEY[reached + 1])}</>}
+            </>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Dated history of stage changes, newest first. */
+export function StageTimeline({
+  history,
+}: {
+  history: Array<{ status: string; at: string; by?: string; by_name?: string; note?: string }>;
+}) {
+  if (!history.length) return <p className="text-sm text-muted-foreground">No history yet.</p>;
+  const entries = [...history].reverse();
+  return (
+    <ol className="relative space-y-4 border-l border-border pl-5">
+      {entries.map((entry, index) => (
+        <li key={`${entry.at}-${index}`} className="relative">
+          <span
+            aria-hidden="true"
+            className={cn(
+              "absolute -left-[1.6rem] top-1 h-3 w-3 rounded-full border-2 border-background",
+              index === 0 ? "bg-primary" : "bg-muted-foreground/40",
+            )}
+          />
+          <p className="text-sm font-medium">{statusLabel(entry.status)}</p>
+          <p className="text-xs text-muted-foreground">
+            <time dateTime={entry.at}>
+              {new Date(entry.at).toLocaleString(undefined, {
+                dateStyle: "medium",
+                timeStyle: "short",
+              })}
+            </time>
+            {entry.by_name ? ` · by ${entry.by_name}` : entry.by ? ` · by the ${entry.by}` : ""}
+          </p>
+          {entry.note && <p className="mt-0.5 text-xs text-muted-foreground">{entry.note}</p>}
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 /** Application status with an icon and its label (never colour alone). */
 export function ApplicationBadge({ status, label }: { status: ApplicationStatus; label: string }) {

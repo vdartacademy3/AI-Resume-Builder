@@ -16,22 +16,65 @@ export type ApplicationStatus =
   | "applied"
   | "under_review"
   | "shortlisted"
-  | "interview"
-  | "offered"
+  | "email_sent"
+  | "interview_scheduled"
+  | "interviewed"
+  | "assessment_pending"
+  | "selected"
+  | "offer_sent"
+  | "offer_accepted"
   | "hired"
   | "rejected"
+  | "on_hold"
   | "withdrawn";
 
+/** Every recruitment stage, in order (rejected, on hold and withdrawn can happen anytime). */
 export const APPLICATION_STATUS: Array<{ value: ApplicationStatus; label: string }> = [
   { value: "applied", label: "Applied" },
   { value: "under_review", label: "Under review" },
   { value: "shortlisted", label: "Shortlisted" },
-  { value: "interview", label: "Interview" },
-  { value: "offered", label: "Offered" },
+  { value: "email_sent", label: "Email sent" },
+  { value: "interview_scheduled", label: "Interview scheduled" },
+  { value: "interviewed", label: "Interviewed" },
+  { value: "assessment_pending", label: "Assessment pending" },
+  { value: "selected", label: "Selected" },
+  { value: "offer_sent", label: "Offer sent" },
+  { value: "offer_accepted", label: "Offer accepted" },
   { value: "hired", label: "Hired" },
   { value: "rejected", label: "Rejected" },
+  { value: "on_hold", label: "On hold" },
   { value: "withdrawn", label: "Withdrawn" },
 ];
+
+/** The forward path drawn as a progress tracker. */
+export const JOURNEY: ApplicationStatus[] = [
+  "applied",
+  "under_review",
+  "shortlisted",
+  "email_sent",
+  "interview_scheduled",
+  "interviewed",
+  "assessment_pending",
+  "selected",
+  "offer_sent",
+  "offer_accepted",
+  "hired",
+];
+
+/** Stages a candidate may still withdraw from (mirrors the server). */
+export const WITHDRAWABLE: ApplicationStatus[] = [
+  "applied",
+  "under_review",
+  "shortlisted",
+  "email_sent",
+  "interview_scheduled",
+  "interviewed",
+  "assessment_pending",
+  "on_hold",
+];
+
+export const statusLabel = (status: string) =>
+  APPLICATION_STATUS.find((s) => s.value === status)?.label ?? status;
 
 export const EMPLOYMENT_TYPES: Array<{ value: EmploymentType; label: string }> = [
   { value: "full_time", label: "Full time" },
@@ -142,6 +185,8 @@ export interface Application {
     id: number;
     username: string;
     name: string;
+    job_status?: CandidateJobStatus | "";
+    job_status_label?: string;
     email: string;
     phone: string;
     location: string;
@@ -162,7 +207,20 @@ export interface Application {
   cover_letter: string;
   status: ApplicationStatus;
   status_label: string;
-  history: Array<{ status: ApplicationStatus; at: string; by: string }>;
+  history: Array<{
+    status: ApplicationStatus;
+    at: string;
+    by: string;
+    by_name?: string;
+    note?: string;
+  }>;
+  conversation?: {
+    messages: number;
+    unread_for_candidate: number;
+    pending_suggestions: number;
+    needs_action: boolean;
+    last_at: string | null;
+  };
   match_score: number | null;
   match: {
     components?: Record<string, ScoreComponent>;
@@ -218,6 +276,8 @@ export interface CandidateDashboard extends DashboardBase {
   };
   profile_completion: number;
   resume_count: number;
+  job_status?: CandidateJobStatus | "";
+  has_applied?: boolean;
   recent_applications: ApplicationRow[];
   upcoming_interviews: InterviewRow[];
   recommended_jobs: Array<{
@@ -233,6 +293,10 @@ export interface CandidateDashboard extends DashboardBase {
 export interface RecruiterDashboard extends DashboardBase {
   role: "recruiter";
   pending_approval?: boolean;
+  organization?: string;
+  organization_domain?: string;
+  team_size?: number;
+  has_messages?: boolean;
   stats: {
     candidates: number;
     eligible: number;
@@ -287,6 +351,12 @@ export interface CandidateProfile {
   headline: string;
   preferred_role: string;
   availability: Availability | "";
+  job_status: CandidateJobStatus | "";
+  job_status_updated_at: string | null;
+  preferred_work_mode: WorkMode | "";
+  preferred_employment_type: EmploymentType | "";
+  preferred_locations: string;
+  certifications: string[];
   phone: string;
   location: string;
   about: string;
@@ -309,6 +379,20 @@ export interface CandidateProfile {
 
 export type Availability =
   "immediately" | "two_weeks" | "one_month" | "three_months" | "not_looking";
+
+export type CandidateJobStatus = "open_to_work" | "open_to_offers" | "not_looking" | "hired";
+
+/** Where a candidate is in their job search. Hired and not looking are "not available". */
+export const JOB_STATUS: Array<{ value: CandidateJobStatus; label: string; hint: string }> = [
+  { value: "open_to_work", label: "Open to work", hint: "Actively looking for a job" },
+  {
+    value: "open_to_offers",
+    label: "Open to offers",
+    hint: "Employed, but open to the right role",
+  },
+  { value: "not_looking", label: "Not looking", hint: "Not interested in new roles right now" },
+  { value: "hired", label: "Hired", hint: "Recently hired or joined a company" },
+];
 
 export const AVAILABILITY: Array<{ value: Availability; label: string }> = [
   { value: "immediately", label: "Available now" },
@@ -384,6 +468,14 @@ export interface DirectoryCandidate {
   availability_label: string;
   location: string;
   skills: string[];
+  role_type: "technical" | "non_technical" | "";
+  job_status: CandidateJobStatus | "";
+  job_status_label: string;
+  job_status_updated_at: string | null;
+  category: string;
+  certifications: string[];
+  preferences: { work_mode: string; employment_type: string; locations: string };
+  github: string;
   years_experience: number;
   education: string;
   email: string;
@@ -392,6 +484,109 @@ export interface DirectoryCandidate {
   resume_id: number | null;
   resume_count: number;
   updated_at: string | null;
+  /** Present when the list is evaluated against a job. */
+  match?: CandidateMatch;
+}
+
+export interface CandidateMatch {
+  score: number;
+  eligible: boolean;
+  matched_skills: string[];
+  missing_skills: string[];
+  reasons: string[];
+  components: Record<string, ScoreComponent>;
+}
+
+export interface CandidateAssessment {
+  job: { id: number; title: string };
+  match: CandidateMatch;
+  source: "ai" | "rules";
+  summary: string;
+  strengths: string[];
+  gaps: string[];
+  recommendation: "strong fit" | "possible fit" | "not a fit";
+  interview_questions: string[];
+}
+
+export type EmailKind =
+  | "interview_invitation"
+  | "interview_scheduling"
+  | "follow_up"
+  | "offer_letter"
+  | "rejection"
+  | "general"
+  | "reply";
+
+export interface EmailAnalysis {
+  interested: boolean;
+  not_interested: boolean;
+  interview_confirmed: boolean;
+  reschedule_requested: boolean;
+  offer_accepted: boolean;
+  offer_declined: boolean;
+  needs_action: boolean;
+  suggested_status: string;
+  summary: string;
+  reasons: string[];
+  labels: string[];
+  source: "ai" | "rules";
+}
+
+export interface CandidateEmail {
+  id: number;
+  application: number | null;
+  resume: number | null;
+  direction: "outbound" | "inbound";
+  kind: EmailKind;
+  kind_label: string;
+  channel: "email" | "in_app" | "logged" | "imap";
+  channel_label: string;
+  subject: string;
+  body: string;
+  from_email: string;
+  to_email: string;
+  sent_by_name: string;
+  delivery: "sent" | "in_app_only" | "failed" | "received";
+  delivery_label: string;
+  job_title: string;
+  organization_name: string;
+  created_at: string;
+  /** Recruiters only. */
+  error?: string;
+  analysis?: Partial<EmailAnalysis>;
+  suggested_status?: string;
+  suggested_label?: string;
+  suggestion?: "" | "pending" | "applied" | "dismissed";
+}
+
+export interface Conversation {
+  application?: number;
+  resume?: number;
+  recipient: string;
+  delivery: string;
+  emails: CandidateEmail[];
+}
+
+export interface EmailTemplate {
+  kind: EmailKind;
+  label: string;
+  subject: string;
+  body: string;
+  suggested_status?: ApplicationStatus | "";
+}
+
+export interface OrganizationWorkspace {
+  organization: { id: number; name: string; domain: string };
+  members: Array<{
+    id: number;
+    username: string;
+    email: string;
+    approved: boolean;
+    job_count: number;
+    date_joined: string;
+    is_me: boolean;
+  }>;
+  stats: { jobs: number; open_jobs: number; applications: number; pool: number };
 }
 
 export interface DirectoryCandidateDetail extends DirectoryCandidate {
@@ -463,6 +658,7 @@ export interface ExternalProvider {
   description: string;
   configured: boolean;
   enabled?: boolean;
+  requires_key?: boolean;
   credential: string;
   credential_set: boolean;
   docs: string;
@@ -491,7 +687,8 @@ export interface ExternalCandidate {
 }
 
 export interface ExternalSearchInput {
-  provider: string;
+  /** Omit (or "") to search every enabled source at once and merge the results. */
+  provider?: string;
   title?: string;
   skills?: string[];
   location?: string;
@@ -513,11 +710,32 @@ export interface ExternalSearchResult {
   partial?: boolean;
 }
 
+export interface ExternalSource {
+  key: string;
+  name: string;
+  ok: boolean;
+  count: number;
+  error: string;
+  partial?: boolean;
+  skipped?: boolean;
+  note?: string;
+}
+
+/** One search merged across every enabled external source. */
+export interface ExternalSearchMerged {
+  results: ExternalCandidate[];
+  sources: ExternalSource[];
+  page: number;
+  next_page: string;
+}
+
 export interface AdminUser {
   id: number;
   username: string;
   email: string;
   full_name: string;
+  /** Recruiters: their organisation workspace. */
+  organization?: string;
   is_active: boolean;
   is_staff: boolean;
   role: "candidate" | "recruiter" | "admin";
@@ -657,12 +875,16 @@ export const portalApi = {
     (await api.post<{ detail: string }>(`${base}/jobs/${id}/report/`, { reason })).data,
 
   applications: async (params: Params = {}) =>
-    (await api.get<Page<Application>>(`${base}/applications/`, { params: clean(params) })).data,
+    (
+      await api.get<
+        Page<Application> & { stage_counts?: Partial<Record<ApplicationStatus, number>> }
+      >(`${base}/applications/`, { params: clean(params) })
+    ).data,
   application: async (id: number) =>
     (await api.get<Application>(`${base}/applications/${id}/`)).data,
   updateApplication: async (
     id: number,
-    data: { status?: ApplicationStatus; recruiter_notes?: string },
+    data: { status?: ApplicationStatus; recruiter_notes?: string; note?: string },
   ) => (await api.patch<Application>(`${base}/applications/${id}/`, data)).data,
   bulkUpdateApplications: async (ids: number[], status: ApplicationStatus) =>
     (
@@ -735,6 +957,9 @@ export const portalApi = {
     ).data,
   externalSearch: async (data: ExternalSearchInput) =>
     (await api.post<ExternalSearchResult>(`${base}/external/search/`, data)).data,
+  // Merged search across every enabled source (omit `provider`).
+  externalSearchAll: async (data: Omit<ExternalSearchInput, "provider">) =>
+    (await api.post<ExternalSearchMerged>(`${base}/external/search/`, data)).data,
 
   liveJobs: async (params: Params = {}) =>
     (await api.get<LiveJobResults>(`${base}/live-jobs/`, { params: clean(params) })).data,
@@ -749,8 +974,55 @@ export const portalApi = {
   candidates: async (params: Params = {}) =>
     (await api.get<Page<DirectoryCandidate>>(`${base}/candidates/`, { params: clean(params) }))
       .data,
-  candidate: async (id: number) =>
-    (await api.get<DirectoryCandidateDetail>(`${base}/candidates/${id}/`)).data,
+  candidate: async (id: number, job?: number | null) =>
+    (
+      await api.get<DirectoryCandidateDetail>(`${base}/candidates/${id}/`, {
+        params: clean({ job }),
+      })
+    ).data,
+  assessCandidate: async (id: number, job: number) =>
+    (await api.post<CandidateAssessment>(`${base}/candidates/${id}/assess/`, { job })).data,
+
+  applicationEmails: async (id: number) =>
+    (await api.get<Conversation>(`${base}/applications/${id}/emails/`)).data,
+  sendApplicationEmail: async (
+    id: number,
+    data: { kind: EmailKind; subject: string; body: string; set_status?: string },
+  ) =>
+    (
+      await api.post<Conversation & { sent: CandidateEmail }>(
+        `${base}/applications/${id}/emails/`,
+        data,
+      )
+    ).data,
+  replyToApplication: async (id: number, body: string) =>
+    (await api.post<Conversation>(`${base}/applications/${id}/emails/`, { body })).data,
+  logApplicationReply: async (id: number, data: { body: string; subject?: string }) =>
+    (await api.post<Conversation>(`${base}/applications/${id}/emails/log/`, data)).data,
+  poolEmails: async (resumeId: number) =>
+    (await api.get<Conversation>(`${base}/pool/${resumeId}/emails/`)).data,
+  sendPoolEmail: async (
+    resumeId: number,
+    data: { kind: EmailKind; subject: string; body: string } | { log_reply: true; body: string },
+  ) => (await api.post<Conversation>(`${base}/pool/${resumeId}/emails/`, data)).data,
+  emailTemplates: async (target: { application?: number; resume?: number }) =>
+    (
+      await api.get<{ templates: EmailTemplate[]; delivery: string }>(`${base}/email-templates/`, {
+        params: clean(target),
+      })
+    ).data,
+  decideSuggestion: async (emailId: number, accept: boolean) =>
+    (await api.post<Conversation>(`${base}/emails/${emailId}/suggestion/`, { accept })).data,
+  inbox: async () => (await api.get<{ results: CandidateEmail[] }>(`${base}/inbox/`)).data,
+  organization: async () => (await api.get<OrganizationWorkspace>(`${base}/organization/`)).data,
+  renameOrganization: async (name: string) =>
+    (await api.patch<OrganizationWorkspace>(`${base}/organization/`, { name })).data,
+  decideMember: async (userId: number, approve: boolean) =>
+    (
+      await api.post<OrganizationWorkspace>(`${base}/organization/members/${userId}/`, {
+        approve,
+      })
+    ).data,
 
   adminUsers: async (params: Params = {}) =>
     (await api.get<Page<AdminUser>>(`${base}/admin/users/`, { params: clean(params) })).data,

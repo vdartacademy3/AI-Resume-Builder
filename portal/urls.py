@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .views import admin, applications, discovery, external, jobs, me
+from .views import admin, applications, discovery, emails, external, jobs, me
 
 urlpatterns = [
     path("dashboard/", me.DashboardView.as_view(), name="portal-dashboard"),
@@ -19,6 +19,11 @@ urlpatterns = [
         "candidates/<int:pk>/",
         discovery.CandidateDirectoryDetailView.as_view(),
         name="portal-candidate",
+    ),
+    path(
+        "candidates/<int:pk>/assess/",
+        discovery.CandidateAssessmentView.as_view(),
+        name="portal-candidate-assess",
     ),
     # Applications and interviews
     path("applications/", applications.ApplicationListView.as_view(), name="portal-applications"),
@@ -42,6 +47,25 @@ urlpatterns = [
         applications.ApplicationResumeView.as_view(),
         name="portal-application-resume",
     ),
+    # Integrated email
+    path(
+        "applications/<int:pk>/emails/",
+        emails.ApplicationEmailsView.as_view(),
+        name="portal-application-emails",
+    ),
+    path(
+        "applications/<int:pk>/emails/log/",
+        emails.LogReplyView.as_view(),
+        name="portal-application-email-log",
+    ),
+    path("pool/<int:pk>/emails/", emails.PoolEmailsView.as_view(), name="portal-pool-emails"),
+    path("email-templates/", emails.EmailTemplatesView.as_view(), name="portal-email-templates"),
+    path(
+        "emails/<int:pk>/suggestion/",
+        emails.EmailSuggestionView.as_view(),
+        name="portal-email-suggestion",
+    ),
+    path("inbox/", emails.InboxView.as_view(), name="portal-inbox"),
     path("interviews/", applications.InterviewListView.as_view(), name="portal-interviews"),
     path(
         "interviews/<int:pk>/", applications.InterviewDetailView.as_view(), name="portal-interview"
@@ -53,6 +77,12 @@ urlpatterns = [
     ),
     # Candidate
     path("me/profile/", me.ProfileView.as_view(), name="portal-profile"),
+    path("organization/", me.OrganizationView.as_view(), name="portal-organization"),
+    path(
+        "organization/members/<int:pk>/",
+        me.OrganizationMemberView.as_view(),
+        name="portal-organization-member",
+    ),
     path("me/resumes/", me.MyResumeListView.as_view(), name="portal-my-resumes"),
     path("me/resumes/<int:pk>/", me.MyResumeDetailView.as_view(), name="portal-my-resume"),
     path("notifications/", me.NotificationListView.as_view(), name="portal-notifications"),

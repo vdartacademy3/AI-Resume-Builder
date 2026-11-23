@@ -248,6 +248,7 @@ export function AdminUsers({
                       </button>
                       <p className="truncate text-xs text-muted-foreground">
                         {user.username} · {user.email || "no email"}
+                        {user.organization ? ` · ${user.organization}` : ""}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center">{actions(user)}</div>
@@ -310,6 +311,7 @@ export function AdminUsers({
                         </button>
                         <p className="text-xs text-muted-foreground">
                           {user.username} · {user.email || "no email"}
+                          {user.organization ? ` · ${user.organization}` : ""}
                         </p>
                       </td>
                       <td className="px-4 py-3">

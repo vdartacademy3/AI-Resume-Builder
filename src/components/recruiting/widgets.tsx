@@ -155,6 +155,7 @@ export function FilterSelect({
   options,
   onChange,
   allLabel = "All",
+  formLabel = false,
 }: {
   id: string;
   label: string;
@@ -162,10 +163,19 @@ export function FilterSelect({
   options: Array<{ value: string; label: string }>;
   onChange: (value: string) => void;
   allLabel?: string;
+  /** Use the regular form-field label style (for forms) instead of the small filter style. */
+  formLabel?: boolean;
 }) {
   return (
     <div className="min-w-0 space-y-1.5">
-      <label htmlFor={id} className="text-xs font-medium text-muted-foreground">
+      <label
+        htmlFor={id}
+        className={
+          formLabel
+            ? "text-sm font-medium leading-none"
+            : "text-xs font-medium text-muted-foreground"
+        }
+      >
         {label}
       </label>
       <Select value={value || ALL} onValueChange={(next) => onChange(next === ALL ? "" : next)}>

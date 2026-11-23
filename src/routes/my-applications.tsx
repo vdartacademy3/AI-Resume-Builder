@@ -13,7 +13,12 @@ import {
   Pager,
 } from "@/components/portal/ui";
 import { formatDateTime, relativeTime, useLoad } from "@/components/portal/hooks";
-import { APPLICATION_STATUS, portalApi, type Application } from "@/lib/portalApi";
+import {
+  APPLICATION_STATUS,
+  WITHDRAWABLE as WITHDRAWABLE_STAGES,
+  portalApi,
+  type Application,
+} from "@/lib/portalApi";
 import { getApiErrorMessage } from "@/lib/resumeApi";
 
 export const Route = createFileRoute("/my-applications")({
@@ -26,7 +31,7 @@ export const Route = createFileRoute("/my-applications")({
   ),
 });
 
-const WITHDRAWABLE = new Set(["applied", "under_review", "shortlisted", "interview"]);
+const WITHDRAWABLE = new Set<string>(WITHDRAWABLE_STAGES);
 
 function MyApplications() {
   const { status = "" } = Route.useSearch();

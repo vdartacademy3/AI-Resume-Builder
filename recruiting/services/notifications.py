@@ -9,7 +9,6 @@ from html import escape
 from django.conf import settings
 from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
-from django.utils import timezone
 
 from accounts.emailing import build_message, delivery_mode, open_connection
 
@@ -62,6 +61,11 @@ def _html(body: str) -> str:
 
 def send_notifications(resumes, kind: str, subject: str, body: str, sent_by) -> dict:
     """Email each resume's candidate and update their status. Requires email configuration."""
+    from accounts.orgs import org_of
+
+    from .scope import update_status
+
+    organization = org_of(sent_by)
     mode = delivery_mode()
     connection = open_connection()
     sent, failed, skipped = [], [], []
@@ -95,6 +99,7 @@ def send_notifications(resumes, kind: str, subject: str, body: str, sent_by) -> 
             rendered = _render(body, resume.name)
             log = EmailLog(
                 sent_by=sent_by,
+                organization=organization,
                 resume=resume,
                 recipient=recipient,
                 kind=kind,
@@ -119,9 +124,7 @@ def send_notifications(resumes, kind: str, subject: str, body: str, sent_by) -> 
                 continue
             log.success = True
             log.save()
-            resume.status = new_status
-            resume.status_updated_at = timezone.now()
-            resume.save(update_fields=["status", "status_updated_at", "updated_at"])
+            update_status([resume.pk], organization.pk if organization else None, new_status)
             sent.append({"resume_id": resume.pk, "email": recipient})
     finally:
         connection.close()

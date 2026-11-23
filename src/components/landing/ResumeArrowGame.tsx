@@ -109,7 +109,7 @@ function ScoreRing({ score }: { score: number }) {
 
 /**
  * "Resume Arrow": the hero mini-game. The big brand arrow is the launcher and follows the
- * pointer. Job seekers shoot the skills a job wants and avoid resume mistakes; recruiters shoot
+ * pointer. Candidates shoot the skills a job wants and avoid resume mistakes; recruiters shoot
  * strong candidates onto the shortlist and avoid weak matches. Targets are real buttons, so it
  * also works with the keyboard; with reduced motion the targets stay still.
  */

@@ -1,4 +1,4 @@
-"""Live job search for job seekers: one unified listing from several job APIs.
+"""Live job search for candidates: one unified listing from several job APIs.
 
 Providers (``PROVIDERS``):
 

@@ -34,6 +34,14 @@ class CandidateResume(models.Model):
         null=True,
         blank=True,
     )
+    organization = models.ForeignKey(
+        "accounts.Organization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pool_resumes",
+        help_text="Organisation whose talent pool holds this uploaded resume. Blank for resumes candidates upload themselves (visible to every organisation).",
+    )
     file = models.FileField(upload_to=resume_upload_path, blank=True)
     original_filename = models.CharField(max_length=255, blank=True)
     content_type = models.CharField(max_length=120, blank=True)
@@ -95,6 +103,14 @@ class ScreeningRun(models.Model):
         blank=True,
         related_name="screening_runs",
     )
+    organization = models.ForeignKey(
+        "accounts.Organization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="screening_runs",
+        help_text="Organisation that ran the screening.",
+    )
     job_title = models.CharField(max_length=200, blank=True)
     job_description = models.TextField()
     job_location = models.CharField(max_length=150, blank=True)
@@ -145,6 +161,14 @@ class EmailLog(models.Model):
     resume = models.ForeignKey(
         CandidateResume, on_delete=models.SET_NULL, null=True, blank=True, related_name="emails"
     )
+    organization = models.ForeignKey(
+        "accounts.Organization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pool_emails",
+        help_text="Organisation that sent the email.",
+    )
     recipient = models.EmailField(max_length=254)
     kind = models.CharField(max_length=20, choices=Kind.choices)
     subject = models.CharField(max_length=200)
@@ -155,3 +179,30 @@ class EmailLog(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class PoolStatus(models.Model):
+    """An organisation's own status for a resume a candidate uploaded to the platform.
+
+    Resumes candidates upload themselves are visible to every organisation, so each organisation
+    keeps its own new / screened / shortlisted / not selected status for them. Resumes a recruiter
+    uploads belong to one organisation and keep their status on the resume itself.
+    """
+
+    organization = models.ForeignKey(
+        "accounts.Organization", on_delete=models.CASCADE, related_name="pool_statuses"
+    )
+    resume = models.ForeignKey(
+        CandidateResume, on_delete=models.CASCADE, related_name="pool_statuses"
+    )
+    status = models.CharField(
+        max_length=20, choices=CandidateResume.Status.choices, default=CandidateResume.Status.NEW
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "resume"], name="one_pool_status_per_organization"
+            )
+        ]

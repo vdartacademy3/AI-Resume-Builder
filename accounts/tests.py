@@ -30,10 +30,59 @@ class RoleAuthTests(APITestCase):
         self.assertEqual(User.objects.get(username="new-user").profile.role, "candidate")
 
     @override_settings(RECRUITER_EMAIL_DOMAINS=set())
-    def test_recruiter_signup_is_open_to_any_email_by_default(self):
-        response = self.signup(role="recruiter", email="someone@gmail.com")
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.data["role"], "recruiter")
+    def test_recruiter_signup_needs_a_company_email(self):
+        for personal in ("someone@gmail.com", "someone@Outlook.com", "someone@yahoo.co.in"):
+            response = self.signup(role="recruiter", email=personal)
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("official company email", response.data["error"])
+        self.assertFalse(User.objects.filter(username="new-user").exists())
+        # Candidates may use any address.
+        self.assertEqual(self.signup(email="someone@gmail.com").status_code, 201)
+
+    @override_settings(RECRUITER_EMAIL_DOMAINS=set())
+    def test_recruiters_of_one_company_share_an_organization(self):
+        first = self.signup(role="recruiter", username="asha", email="asha@vdart.com")
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(first.data["organization"]["domain"], "vdart.com")
+        self.assertEqual(first.data["organization"]["name"], "Vdart")
+        second = self.signup(role="recruiter", username="ravi", email="Ravi@VDART.com")
+        self.assertEqual(second.data["organization"]["id"], first.data["organization"]["id"])
+        other = self.signup(role="recruiter", username="lee", email="lee@acme.io")
+        self.assertNotEqual(other.data["organization"]["id"], first.data["organization"]["id"])
+        candidate = self.signup(username="cand", email="cand@vdart.com")
+        self.assertIsNone(candidate.data["organization"])
+
+    @override_settings(RECRUITER_EMAIL_DOMAINS=set())
+    def test_recruiter_with_personal_email_cannot_sign_in(self):
+        user = User.objects.create_user("legacy", "legacy@gmail.com", "Str0ng-Passw0rd!")
+        user.profile.role = "recruiter"
+        user.profile.save()
+        response = self.client.post(
+            "/api/auth/login/",
+            {"username": "legacy", "password": "Str0ng-Passw0rd!"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("company email", response.data["error"])
+
+    @override_settings(RECRUITER_EMAIL_DOMAINS=set())
+    def test_recruiter_email_change_stays_in_the_organization(self):
+        self.signup(role="recruiter", username="asha", email="asha@vdart.com")
+        user = User.objects.get(username="asha")
+        self.client.force_authenticate(user)
+
+        def change(email):
+            return self.client.put(
+                "/api/auth/account/",
+                {"email": email, "current_password": "Str0ng-Passw0rd!"},
+                format="json",
+            )
+
+        self.assertEqual(change("asha@gmail.com").status_code, 400)
+        moved = change("asha@acme.io")
+        self.assertEqual(moved.status_code, 400)
+        self.assertIn("vdart.com", moved.data["error"])
+        self.assertEqual(change("asha.r@vdart.com").status_code, 200)
 
     def test_login_accepts_email_address(self):
         self.signup(email="mixed.Case@example.com")
@@ -49,7 +98,7 @@ class RoleAuthTests(APITestCase):
     def test_recruiter_signup_requires_an_approved_domain(self):
         rejected = self.signup(role="recruiter")
         self.assertEqual(rejected.status_code, 400)
-        self.assertIn("approved company email domains", rejected.data["error"])
+        self.assertIn("official company email", rejected.data["error"])
         self.assertFalse(User.objects.filter(username="new-user").exists())
 
         accepted = self.signup(role="recruiter", email="lead@hire.example")
@@ -135,6 +184,7 @@ class PasswordResetTests(APITestCase):
         self.assertEqual(len(mail.outbox), 0)
 
 
+@override_settings(RECRUITER_EMAIL_DOMAINS=set())
 class AdminUserManagementTests(APITestCase):
     def setUp(self):
         self.admin = User.objects.create_user("admin", is_staff=True)

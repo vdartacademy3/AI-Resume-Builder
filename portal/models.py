@@ -16,11 +16,35 @@ class CandidateProfile(models.Model):
         THREE_MONTHS = "three_months", "Within 3 months"
         NOT_LOOKING = "not_looking", "Not looking right now"
 
+    class JobStatus(models.TextChoices):
+        """Where the candidate is in their job search, so recruiters know whom to contact."""
+
+        OPEN_TO_WORK = "open_to_work", "Open to work"
+        OPEN_TO_OFFERS = "open_to_offers", "Open to offers"
+        NOT_LOOKING = "not_looking", "Not looking"
+        HIRED = "hired", "Hired"
+
     user = models.OneToOneField(USER, on_delete=models.CASCADE, related_name="candidate_profile")
     full_name = models.CharField(max_length=150, blank=True)
     headline = models.CharField(max_length=150, blank=True)
     preferred_role = models.CharField(max_length=150, blank=True)
     availability = models.CharField(max_length=20, choices=Availability.choices, blank=True)
+    job_status = models.CharField(
+        max_length=20,
+        choices=JobStatus.choices,
+        blank=True,
+        db_index=True,
+        help_text="Set by the candidate; also set to Hired when a recruiter hires them.",
+    )
+    job_status_updated_at = models.DateTimeField(null=True, blank=True)
+    preferred_work_mode = models.CharField(
+        max_length=20, blank=True, help_text="onsite, remote or hybrid; blank for any."
+    )
+    preferred_employment_type = models.CharField(
+        max_length=20, blank=True, help_text="full_time, part_time, contract or internship."
+    )
+    preferred_locations = models.CharField(max_length=200, blank=True)
+    certifications = models.JSONField(default=list, blank=True)
     phone = models.CharField(max_length=30, blank=True)
     location = models.CharField(max_length=150, blank=True)
     about = models.TextField(blank=True)
@@ -74,6 +98,14 @@ class JobPost(models.Model):
         HYBRID = "hybrid", "Hybrid"
 
     recruiter = models.ForeignKey(USER, on_delete=models.CASCADE, related_name="job_posts")
+    organization = models.ForeignKey(
+        "accounts.Organization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="job_posts",
+        help_text="The recruiting organisation; every recruiter in it can manage the post.",
+    )
     title = models.CharField(max_length=150)
     company = models.CharField(max_length=150)
     description = models.TextField()
@@ -114,13 +146,21 @@ class JobPost(models.Model):
 
 class Application(models.Model):
     class Status(models.TextChoices):
+        """The recruitment journey, in order. Rejected, on hold and withdrawn can happen anytime."""
+
         APPLIED = "applied", "Applied"
         UNDER_REVIEW = "under_review", "Under review"
         SHORTLISTED = "shortlisted", "Shortlisted"
-        INTERVIEW = "interview", "Interview"
-        OFFERED = "offered", "Offered"
+        EMAIL_SENT = "email_sent", "Email sent"
+        INTERVIEW_SCHEDULED = "interview_scheduled", "Interview scheduled"
+        INTERVIEWED = "interviewed", "Interviewed"
+        ASSESSMENT_PENDING = "assessment_pending", "Assessment pending"
+        SELECTED = "selected", "Selected"
+        OFFER_SENT = "offer_sent", "Offer sent"
+        OFFER_ACCEPTED = "offer_accepted", "Offer accepted"
         HIRED = "hired", "Hired"
         REJECTED = "rejected", "Rejected"
+        ON_HOLD = "on_hold", "On hold"
         WITHDRAWN = "withdrawn", "Withdrawn"
 
     job = models.ForeignKey(JobPost, on_delete=models.CASCADE, related_name="applications")
@@ -154,13 +194,52 @@ class Application(models.Model):
         return f"{self.candidate} -> {self.job}"
 
 
+S = Application.Status
+
+UNAVAILABLE_JOB_STATUSES = {
+    CandidateProfile.JobStatus.HIRED,
+    CandidateProfile.JobStatus.NOT_LOOKING,
+}
+
+# The forward path shown as a progress tracker (rejected, on hold and withdrawn branch off it).
+JOURNEY = [
+    S.APPLIED,
+    S.UNDER_REVIEW,
+    S.SHORTLISTED,
+    S.EMAIL_SENT,
+    S.INTERVIEW_SCHEDULED,
+    S.INTERVIEWED,
+    S.ASSESSMENT_PENDING,
+    S.SELECTED,
+    S.OFFER_SENT,
+    S.OFFER_ACCEPTED,
+    S.HIRED,
+]
+
 # Candidates may withdraw until a decision has been made.
 WITHDRAWABLE = {
-    Application.Status.APPLIED,
-    Application.Status.UNDER_REVIEW,
-    Application.Status.SHORTLISTED,
-    Application.Status.INTERVIEW,
+    S.APPLIED,
+    S.UNDER_REVIEW,
+    S.SHORTLISTED,
+    S.EMAIL_SENT,
+    S.INTERVIEW_SCHEDULED,
+    S.INTERVIEWED,
+    S.ASSESSMENT_PENDING,
+    S.ON_HOLD,
 }
+
+# Shortlisted or further along (used by dashboards).
+PAST_SHORTLIST = [
+    S.SHORTLISTED,
+    S.EMAIL_SENT,
+    S.INTERVIEW_SCHEDULED,
+    S.INTERVIEWED,
+    S.ASSESSMENT_PENDING,
+    S.SELECTED,
+    S.OFFER_SENT,
+    S.OFFER_ACCEPTED,
+    S.HIRED,
+]
 
 
 class SavedJob(models.Model):
@@ -285,3 +364,93 @@ class PlatformSetting(models.Model):
 
     def __str__(self):
         return self.key
+
+
+class CandidateEmail(models.Model):
+    """One message in the conversation between an organisation and a candidate.
+
+    Outbound messages are composed by recruiters on the platform. Inbound messages are candidate
+    replies: written in the candidate portal, pasted in by a recruiter from their mailbox, or
+    fetched from a mailbox over IMAP. Replies are analysed (``analysis``) and may carry a
+    suggested stage change that only a recruiter can apply.
+    """
+
+    class Direction(models.TextChoices):
+        OUTBOUND = "outbound", "Sent to the candidate"
+        INBOUND = "inbound", "Received from the candidate"
+
+    class Kind(models.TextChoices):
+        INTERVIEW_INVITATION = "interview_invitation", "Interview invitation"
+        INTERVIEW_SCHEDULING = "interview_scheduling", "Interview scheduling"
+        FOLLOW_UP = "follow_up", "Follow-up"
+        OFFER_LETTER = "offer_letter", "Offer letter"
+        REJECTION = "rejection", "Rejection"
+        GENERAL = "general", "General message"
+        REPLY = "reply", "Candidate reply"
+
+    class Channel(models.TextChoices):
+        EMAIL = "email", "Email"
+        IN_APP = "in_app", "AI Resume Hub"
+        LOGGED = "logged", "Logged by a recruiter"
+        IMAP = "imap", "Mailbox"
+
+    class Delivery(models.TextChoices):
+        SENT = "sent", "Sent"
+        IN_APP_ONLY = "in_app_only", "Delivered in the app (email not configured)"
+        FAILED = "failed", "Failed"
+        RECEIVED = "received", "Received"
+
+    class Suggestion(models.TextChoices):
+        NONE = "", "No suggestion"
+        PENDING = "pending", "Waiting for a recruiter"
+        APPLIED = "applied", "Applied"
+        DISMISSED = "dismissed", "Dismissed"
+
+    organization = models.ForeignKey(
+        "accounts.Organization",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="candidate_emails",
+    )
+    application = models.ForeignKey(
+        Application, on_delete=models.CASCADE, null=True, blank=True, related_name="emails"
+    )
+    resume = models.ForeignKey(
+        "recruiting.CandidateResume",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="conversation",
+    )
+    candidate = models.ForeignKey(
+        USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="received_emails"
+    )
+    direction = models.CharField(max_length=10, choices=Direction.choices)
+    kind = models.CharField(max_length=30, choices=Kind.choices, default=Kind.GENERAL)
+    channel = models.CharField(max_length=10, choices=Channel.choices, default=Channel.EMAIL)
+    subject = models.CharField(max_length=200)
+    body = models.TextField()
+    from_email = models.CharField(max_length=254, blank=True)
+    to_email = models.CharField(max_length=254, blank=True)
+    sent_by = models.ForeignKey(
+        USER, on_delete=models.SET_NULL, null=True, blank=True, related_name="sent_candidate_emails"
+    )
+    delivery = models.CharField(max_length=20, choices=Delivery.choices, default=Delivery.SENT)
+    error = models.CharField(max_length=300, blank=True)
+    analysis = models.JSONField(default=dict, blank=True)
+    suggested_status = models.CharField(max_length=20, blank=True)
+    suggestion = models.CharField(
+        max_length=10, choices=Suggestion.choices, default=Suggestion.NONE, blank=True
+    )
+    external_id = models.CharField(
+        max_length=255, blank=True, db_index=True, help_text="Message-ID of a fetched email."
+    )
+    read_by_candidate = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"{self.get_direction_display()}: {self.subject}"

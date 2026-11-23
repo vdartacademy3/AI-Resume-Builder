@@ -20,8 +20,8 @@ export function SiteFooter() {
           </h2>
           <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
             <li>
-              <Link to="/" hash="portals" className="hover:text-foreground">
-                Portals
+              <Link to="/" hash="get-started" className="hover:text-foreground">
+                For recruiters and candidates
               </Link>
             </li>
             <li>

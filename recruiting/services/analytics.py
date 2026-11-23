@@ -8,7 +8,7 @@ from datetime import timedelta
 from django.db.models import Avg, Count
 from django.utils import timezone
 
-from ..models import CandidateResume, ScreeningResult, ScreeningRun
+from ..models import CandidateResume, ScreeningResult
 
 SCORE_BUCKETS = [
     (0, 10),
@@ -40,8 +40,13 @@ def bucket_label(score: float) -> str:
     return "0-10"
 
 
-def compute(filters: dict) -> dict:
-    resumes = CandidateResume.objects.all()
+def compute(filters: dict, user) -> dict:
+    """Talent analytics for the user's organisation (every organisation for administrators)."""
+    from .scope import pool_for, runs_for
+
+    pool = pool_for(user)
+    runs = runs_for(user)
+    resumes = pool
     if filters.get("date"):
         resumes = resumes.filter(created_at__date=filters["date"])
     if filters.get("qualification"):
@@ -51,13 +56,19 @@ def compute(filters: dict) -> dict:
 
     run = None
     if filters.get("run"):
-        run = ScreeningRun.objects.filter(pk=filters["run"]).first()
+        run = runs.filter(pk=filters["run"]).first()
     else:
-        run = ScreeningRun.objects.order_by("-created_at").first()
+        run = runs.order_by("-created_at").first()
 
     rows = list(
         resumes.values(
-            "id", "qualification", "skills", "experience_months", "location", "status", "created_at"
+            "id",
+            "qualification",
+            "skills",
+            "experience_months",
+            "location",
+            "org_status",
+            "created_at",
         )
     )
     skill = (filters.get("skill") or "").lower()
@@ -74,7 +85,7 @@ def compute(filters: dict) -> dict:
     qualification_counts = Counter(r["qualification"] or "Not detected" for r in rows)
     skill_counts = Counter(s for r in rows for s in (r["skills"] or []))
     location_counts = Counter(r["location"].split(",")[0].strip() for r in rows if r["location"])
-    status_counts = Counter(r["status"] for r in rows)
+    status_counts = Counter(r["org_status"] for r in rows)
     experience_counts = Counter()
     for r in rows:
         for label, low, high in EXPERIENCE_BUCKETS:
@@ -94,13 +105,15 @@ def compute(filters: dict) -> dict:
     days = [(since + timedelta(days=offset)).date().isoformat() for offset in range(30)]
 
     status_labels = dict(CandidateResume.Status.choices)
-    all_resumes = CandidateResume.objects.all()
+    all_resumes = pool
     return {
         "kpis": {
             "total_resumes": all_resumes.count(),
             "filtered_resumes": len(rows),
-            "shortlisted": all_resumes.filter(status=CandidateResume.Status.SHORTLISTED).count(),
-            "screening_runs": ScreeningRun.objects.count(),
+            "shortlisted": all_resumes.filter(
+                org_status=CandidateResume.Status.SHORTLISTED
+            ).count(),
+            "screening_runs": runs.count(),
             "mean_score": round(sum(run_scores) / len(run_scores), 1) if run_scores else None,
             "new_last_7_days": all_resumes.filter(
                 created_at__gte=timezone.now() - timedelta(days=7)
@@ -135,32 +148,20 @@ def compute(filters: dict) -> dict:
         "uploads": [{"label": day, "count": daily.get(day, 0)} for day in days],
         "filters": {
             "qualifications": sorted(
-                q
-                for q in CandidateResume.objects.order_by()
-                .values_list("qualification", flat=True)
-                .distinct()
-                if q
+                q for q in pool.order_by().values_list("qualification", flat=True).distinct() if q
             ),
             "sources": sorted(
-                s
-                for s in CandidateResume.objects.order_by()
-                .values_list("source", flat=True)
-                .distinct()
-                if s
+                s for s in pool.order_by().values_list("source", flat=True).distinct() if s
             ),
             "skills": [
                 label
                 for label, _ in Counter(
-                    s
-                    for skills in CandidateResume.objects.values_list("skills", flat=True)
-                    for s in skills or []
+                    s for skills in pool.values_list("skills", flat=True) for s in skills or []
                 ).most_common(40)
             ],
             "score_buckets": [f"{low}-{high}" for low, high in SCORE_BUCKETS],
             "runs": list(
-                ScreeningRun.objects.annotate(
-                    result_count=Count("results"), mean=Avg("results__score")
-                )
+                runs.annotate(result_count=Count("results"), mean=Avg("results__score"))
                 .order_by("-created_at")
                 .values("id", "job_title", "created_at")[:20]
             ),

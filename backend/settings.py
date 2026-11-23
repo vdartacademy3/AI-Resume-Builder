@@ -90,12 +90,25 @@ if _email_backend == "console":
 else:
     EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
     EMAIL_DELIVERY = "smtp" if EMAIL_HOST else ""
+# Where candidate replies go. Blank uses the sending recruiter's own address.
+CANDIDATE_REPLY_TO = os.getenv("CANDIDATE_REPLY_TO", "").strip()
+# Optional mailbox read by "manage.py fetch_candidate_replies" to bring email replies into the
+# candidate conversations (point CANDIDATE_REPLY_TO at the same mailbox).
+IMAP_HOST = os.getenv("IMAP_HOST", "").strip()
+IMAP_PORT = int(os.getenv("IMAP_PORT", "993"))
+IMAP_USER = os.getenv("IMAP_USER", "").strip()
+IMAP_PASSWORD = os.getenv("IMAP_PASSWORD", "").strip()
+IMAP_FOLDER = os.getenv("IMAP_FOLDER", "INBOX").strip() or "INBOX"
 
 # Recruiting module
 RECRUITING_ORG_NAME = os.getenv("RECRUITING_ORG_NAME", "Our recruitment team").strip()
-# Email domains allowed to self-register as recruiters (e.g. "example.com"). When empty,
-# recruiter access is granted only by an administrator from the Admin Panel.
-RECRUITER_EMAIL_DOMAINS = {domain.lower() for domain in env_list("RECRUITER_EMAIL_DOMAINS")}
+# Recruiters must sign up with a company email (free mailboxes such as Gmail are refused) and
+# join the organisation of their email domain. Set comma-separated domains to allow only those.
+RECRUITER_EMAIL_DOMAINS = {
+    domain.strip().lstrip("@").lower()
+    for domain in env_list("RECRUITER_EMAIL_DOMAINS")
+    if domain.strip().lstrip("@")
+}
 RESUME_MAX_UPLOAD_MB = int(os.getenv("RESUME_MAX_UPLOAD_MB", "5"))
 RESUME_MAX_FILES_PER_UPLOAD = int(os.getenv("RESUME_MAX_FILES_PER_UPLOAD", "50"))
 GOOGLE_DRIVE_IMPORT_ENABLED = env_bool("GOOGLE_DRIVE_IMPORT_ENABLED", True)
@@ -112,6 +125,13 @@ ADZUNA_APP_KEY = os.getenv("ADZUNA_APP_KEY", "").strip()
 # no extra permissions raises it. Set GITHUB_SEARCH_ENABLED=False to turn the provider off.
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "").strip()
 GITHUB_SEARCH_ENABLED = env_bool("GITHUB_SEARCH_ENABLED", True)
+# GitLab external candidate search needs a free read-only personal access token.
+GITLAB_TOKEN = os.getenv("GITLAB_TOKEN", "").strip()
+# Stack Overflow external candidate search is keyless; a key only raises the daily quota.
+STACKOVERFLOW_KEY = os.getenv("STACKOVERFLOW_KEY", "").strip()
+EXTERNAL_STACKOVERFLOW_ENABLED = env_bool("EXTERNAL_STACKOVERFLOW_ENABLED", True)
+# ORCID external candidate search is keyless and covers every professional field.
+EXTERNAL_ORCID_ENABLED = env_bool("EXTERNAL_ORCID_ENABLED", True)
 
 # Uploaded resume files are stored here and only served through authenticated API views.
 MEDIA_ROOT = Path(os.getenv("MEDIA_ROOT", str(BASE_DIR / "media")))

@@ -1,4 +1,4 @@
-"""Unified live job listings for job seekers and internal candidate browsing for recruiters."""
+"""Unified live job listings for candidates and internal candidate browsing for recruiters."""
 
 from django.contrib.auth import get_user_model
 from django.db.models import Prefetch, Q
@@ -7,14 +7,23 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from django.conf import settings
+
 from accounts.models import Profile
 from accounts.permissions import IsCandidate, IsRecruiter
 from recruiting.models import CandidateResume
+from parsing.skills import role_type
 from recruiting.services import jobs
 
-from ..models import Application, CandidateProfile, SavedExternalJob
+from ..models import (
+    UNAVAILABLE_JOB_STATUSES,
+    Application,
+    CandidateProfile,
+    SavedExternalJob,
+)
 from ..serializers import candidate_display_name
-from .common import Page, error, not_found, number
+from ..services.matching import score_candidate
+from .common import Page, error, managed_jobs, not_found, number, org_id_of
 
 User = get_user_model()
 
@@ -110,7 +119,7 @@ def _snapshot(data: dict, job_id: str, url: str) -> dict:
 
 
 class SavedLiveJobsView(APIView):
-    """A job seeker's bookmarked live listings (stored as a snapshot)."""
+    """A candidate's bookmarked live listings (stored as a snapshot)."""
 
     permission_classes = [permissions.IsAuthenticated, IsCandidate]
 
@@ -169,6 +178,16 @@ def _summary(user) -> dict:
     years = (profile.years_experience if profile and profile.years_experience else 0) or (
         round(resume.experience_months / 12, 1) if resume else 0
     )
+    skills = (profile.skills if profile and profile.skills else None) or (
+        resume.skills if resume else []
+    )
+    certifications = list(profile.certifications or []) if profile else []
+    if not certifications and resume and resume.certifications:
+        certifications = [
+            line.strip(" -•*\t")
+            for line in resume.certifications.splitlines()
+            if line.strip(" -•*\t")
+        ][:10]
     return {
         "id": user.id,
         "name": (profile.full_name if profile else "")
@@ -180,11 +199,21 @@ def _summary(user) -> dict:
         "availability_label": profile.get_availability_display()
         if profile and profile.availability
         else "",
+        "job_status": profile.job_status if profile else "",
+        "job_status_label": profile.get_job_status_display()
+        if profile and profile.job_status
+        else "Not stated",
+        "job_status_updated_at": profile.job_status_updated_at if profile else None,
+        "preferences": {
+            "work_mode": profile.preferred_work_mode if profile else "",
+            "employment_type": profile.preferred_employment_type if profile else "",
+            "locations": profile.preferred_locations if profile else "",
+        },
         "location": (profile.location if profile else "") or (resume.location if resume else ""),
-        "skills": (
-            (profile.skills if profile and profile.skills else None)
-            or (resume.skills if resume else [])
-        )[:15],
+        "skills": skills[:15],
+        "role_type": role_type(skills),
+        "category": (resume.predicted_category if resume else "") or "",
+        "certifications": certifications,
         "years_experience": years,
         "education": education,
         "email": "" if hidden else user.email,
@@ -194,18 +223,70 @@ def _summary(user) -> dict:
         "contact_hidden": hidden,
         "resume_id": resume.id if resume else None,
         "resume_count": len(getattr(user, "resumes_newest", []) or []),
+        "github": ((profile.links or {}).get("github", "") if profile else "")
+        or (resume.github if resume else ""),
         "updated_at": (profile.updated_at if profile else None)
         or (resume.updated_at if resume else None),
     }
 
 
+def _match(user, job) -> dict:
+    profile = getattr(user, "candidate_profile", None)
+    resume = (getattr(user, "resumes_newest", None) or [None])[0]
+    result = score_candidate(job, resume=resume, profile=profile)
+    return {
+        "score": round(result["score"], 1),
+        "eligible": result["eligible"],
+        "matched_skills": result["matched_skills"],
+        "missing_skills": result["missing_skills"],
+        "reasons": result.get("reasons", []),
+        "components": result.get("components", {}),
+    }
+
+
+def _job_for(request):
+    """The job to evaluate against, only from the recruiter's own organisation."""
+    value = request.query_params.get("job", "")
+    if not str(value).isdigit():
+        return None, None
+    job = managed_jobs(request.user).filter(pk=value).first()
+    if job is None:
+        return None, not_found("That job")
+    return job, None
+
+
+TEXT_FILTERS = {
+    "education": (
+        "candidate_profile__education__icontains",
+        "candidate_resumes__highest_education__icontains",
+        "candidate_resumes__education__icontains",
+        "candidate_resumes__qualification__icontains",
+    ),
+    "certification": (
+        "candidate_profile__certifications__icontains",
+        "candidate_resumes__certifications__icontains",
+    ),
+    "preferred_location": ("candidate_profile__preferred_locations__icontains",),
+}
+
+
 class CandidateDirectoryView(APIView):
-    """Recruiters browse candidates registered on the platform."""
+    """Recruiters browse candidates registered on the platform, technical or not.
+
+    Filters: ``search``, ``skill``, ``location``, ``availability``, ``min_experience``,
+    ``education``, ``certification``, ``work_mode`` / ``employment_type`` (preferences),
+    ``preferred_location`` and ``role_type`` (``technical`` or ``non_technical``). With ``job``
+    (one of the organisation's posts) every candidate is scored against it and the best fit is
+    listed first.
+    """
 
     permission_classes = [permissions.IsAuthenticated, IsRecruiter]
 
     def get(self, request):
         params = request.query_params
+        job, problem = _job_for(request)
+        if problem:
+            return problem
         queryset = _candidates()
         search = (params.get("search") or "").strip()
         if search:
@@ -215,8 +296,10 @@ class CandidateDirectoryView(APIView):
                 | Q(candidate_profile__headline__icontains=search)
                 | Q(candidate_profile__preferred_role__icontains=search)
                 | Q(candidate_profile__skills__icontains=search)
+                | Q(candidate_profile__certifications__icontains=search)
                 | Q(candidate_resumes__skills__icontains=search)
                 | Q(candidate_resumes__name__icontains=search)
+                | Q(candidate_resumes__predicted_category__icontains=search)
             )
         if params.get("skill"):
             skill = params["skill"].strip()
@@ -230,16 +313,57 @@ class CandidateDirectoryView(APIView):
                 Q(candidate_profile__location__icontains=place)
                 | Q(candidate_resumes__location__icontains=place)
             )
+        for name, lookups in TEXT_FILTERS.items():
+            term = (params.get(name) or "").strip()
+            if term:
+                condition = Q()
+                for lookup in lookups:
+                    condition |= Q(**{lookup: term})
+                queryset = queryset.filter(condition)
         if params.get("availability"):
             queryset = queryset.filter(candidate_profile__availability=params["availability"])
+        job_status = params.get("job_status", "")
+        if job_status == "available":
+            # Skip people who are hired or not looking (no profile or no status counts as open).
+            queryset = queryset.exclude(candidate_profile__job_status__in=UNAVAILABLE_JOB_STATUSES)
+        elif job_status in CandidateProfile.JobStatus.values:
+            queryset = queryset.filter(candidate_profile__job_status=job_status)
+        if params.get("work_mode"):
+            queryset = queryset.filter(
+                Q(candidate_profile__preferred_work_mode=params["work_mode"])
+                | Q(candidate_profile__preferred_work_mode="")
+            )
+        if params.get("employment_type"):
+            queryset = queryset.filter(
+                Q(candidate_profile__preferred_employment_type=params["employment_type"])
+                | Q(candidate_profile__preferred_employment_type="")
+            )
         queryset = queryset.distinct().order_by("-date_joined")
-        rows = [_summary(user) for user in queryset[:2000]]
+        users = list(queryset[:2000])
+        rows = [_summary(user) for user in users]
         min_years = number(params.get("min_experience"))
         if min_years:
             rows = [row for row in rows if (row["years_experience"] or 0) >= min_years]
+        if params.get("role_type") in {"technical", "non_technical"}:
+            rows = [row for row in rows if row["role_type"] == params["role_type"]]
+        if job is not None:
+            by_id = {user.pk: user for user in users}
+            for row in rows:
+                row["match"] = _match(by_id[row["id"]], job)
+            # Best fit first, but people who are hired or not looking go last.
+            rows.sort(
+                key=lambda row: (
+                    row["job_status"] not in UNAVAILABLE_JOB_STATUSES,
+                    row["match"]["score"],
+                ),
+                reverse=True,
+            )
         paginator = Page()
         page = paginator.paginate_queryset(rows, request, view=self)
-        return paginator.get_paginated_response(page)
+        response = paginator.get_paginated_response(page)
+        if job is not None:
+            response.data["job"] = {"id": job.id, "title": job.title, "skills": job.skills}
+        return response
 
 
 class CandidateDirectoryDetailView(APIView):
@@ -249,6 +373,9 @@ class CandidateDirectoryDetailView(APIView):
         user = _candidates().filter(pk=pk).first()
         if user is None:
             return not_found("That candidate")
+        job, problem = _job_for(request)
+        if problem:
+            return problem
         data = _summary(user)
         profile = getattr(user, "candidate_profile", None)
         data.update(
@@ -266,7 +393,7 @@ class CandidateDirectoryDetailView(APIView):
                     }
                     for resume in getattr(user, "resumes_newest", []) or []
                 ],
-                # Only the applications to this recruiter's own posts (all for admins).
+                # Only applications to this organisation's posts (all for admins).
                 "applications": [
                     {
                         "id": app.id,
@@ -276,15 +403,121 @@ class CandidateDirectoryDetailView(APIView):
                         "created_at": app.created_at,
                     }
                     for app in Application.objects.filter(candidate=user)
-                    .filter(Q(job__recruiter=request.user) if not request.user.is_staff else Q())
+                    .filter(
+                        Q(job__organization_id=org_id_of(request.user) or -1)
+                        if not request.user.is_staff
+                        else Q()
+                    )
                     .select_related("job")[:20]
                 ],
             }
         )
+        if job is not None:
+            data["match"] = _match(user, job)
         return Response(data)
 
 
+ASSESS_PROMPT = (
+    "You are an experienced recruiter. Assess how well a candidate fits a job, for technical and "
+    "non-technical roles alike (for example HR, sales, marketing, finance). Use only the data "
+    "given. Return JSON with: summary (two or three sentences), strengths (array of short "
+    "strings), gaps (array of short strings), recommendation (one of: strong fit, possible fit, "
+    "not a fit) and interview_questions (array of three short questions that probe the gaps)."
+)
+
+
+class CandidateAssessmentView(APIView):
+    """POST ``{"job": id}``: an explainable fit assessment of one candidate for one job.
+
+    Always includes the rule-based score breakdown. When an AI model is configured it also
+    writes a short assessment from the resume and profile (marked ``source: ai``).
+    """
+
+    permission_classes = [permissions.IsAuthenticated, IsRecruiter]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "portal_write"
+
+    def post(self, request, pk):
+        user = _candidates().filter(pk=pk).first()
+        if user is None:
+            return not_found("That candidate")
+        job_id = request.data.get("job")
+        job = (
+            managed_jobs(request.user).filter(pk=job_id).first() if str(job_id).isdigit() else None
+        )
+        if job is None:
+            return error("Choose one of your organisation's jobs.")
+        match = _match(user, job)
+        summary = _summary(user)
+        result = {
+            "job": {"id": job.id, "title": job.title},
+            "match": match,
+            "source": "rules",
+            "summary": (
+                f"Matches {len(match['matched_skills'])} of "
+                f"{len(match['matched_skills']) + len(match['missing_skills'])} job skills with a "
+                f"score of {match['score']:.0f}/100."
+                + (f" {' '.join(match['reasons'])}" if match["reasons"] else "")
+            ),
+            "strengths": [f"Has {skill}" for skill in match["matched_skills"][:6]],
+            "gaps": [f"No evidence of {skill}" for skill in match["missing_skills"][:6]],
+            "recommendation": (
+                "strong fit"
+                if match["score"] >= 70
+                else "possible fit"
+                if match["score"] >= 45
+                else "not a fit"
+            ),
+            "interview_questions": [],
+        }
+        if settings.LLM_PROVIDER and settings.LLM_MODEL:
+            from ai.services.llm import AIConfigurationError, AIServiceError, generate_json
+
+            profile = getattr(user, "candidate_profile", None)
+            resume = (getattr(user, "resumes_newest", None) or [None])[0]
+            data = {
+                "job": {
+                    "title": job.title,
+                    "description": job.description[:3000],
+                    "skills": job.skills,
+                    "qualifications": job.qualifications[:1000],
+                    "minimum_years": job.experience_min,
+                },
+                "candidate": {
+                    "headline": summary["headline"],
+                    "preferred_role": summary["preferred_role"],
+                    "skills": summary["skills"],
+                    "certifications": summary["certifications"],
+                    "years_experience": summary["years_experience"],
+                    "education": summary["education"],
+                    "about": (profile.about if profile else "")[:1500],
+                    "resume_text": (resume.text if resume else "")[:5000],
+                },
+                "rule_based_score": match["score"],
+            }
+            try:
+                ai = generate_json(ASSESS_PROMPT, data)
+            except (AIConfigurationError, AIServiceError, ValueError):
+                ai = None
+            if isinstance(ai, dict) and isinstance(ai.get("summary"), str):
+                result.update(
+                    {
+                        "source": "ai",
+                        "summary": ai["summary"][:800],
+                        "strengths": [str(x)[:200] for x in ai.get("strengths") or []][:6],
+                        "gaps": [str(x)[:200] for x in ai.get("gaps") or []][:6],
+                        "interview_questions": [
+                            str(x)[:300] for x in ai.get("interview_questions") or []
+                        ][:3],
+                    }
+                )
+                if ai.get("recommendation") in {"strong fit", "possible fit", "not a fit"}:
+                    result["recommendation"] = ai["recommendation"]
+        return Response(result)
+
+
 __all__ = [
+    "CandidateAssessmentView",
     "CandidateDirectoryDetailView",
     "CandidateDirectoryView",
     "CandidateProfile",

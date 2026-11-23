@@ -17,6 +17,7 @@ from rest_framework.views import APIView
 
 from .emailing import EmailNotConfigured, build_message, open_connection
 from .models import Profile
+from .orgs import set_role
 from .roles import get_profile, get_role
 
 logger = logging.getLogger(__name__)
@@ -167,9 +168,9 @@ class AdminUserDetailView(APIView):
             return Response({"error": "User not found."}, status=status.HTTP_404_NOT_FOUND)
         serializer = AdminUserRoleSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        profile = get_profile(user)
-        profile.role = serializer.validated_data["role"]
-        profile.save(update_fields=["role", "updated_at"])
+        problem = set_role(user, get_profile(user), serializer.validated_data["role"])
+        if problem:
+            return Response({"error": problem}, status=status.HTTP_400_BAD_REQUEST)
         user = (
             User.objects.annotate(
                 resume_count=Count("resumes", distinct=True),

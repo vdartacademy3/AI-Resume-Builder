@@ -1,7 +1,13 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import axios from "axios";
 import { toast } from "sonner";
-import { getApiErrorMessage, getCurrentUser, logoutApi, type UserRole } from "@/lib/resumeApi";
+import {
+  getApiErrorMessage,
+  getCurrentUser,
+  logoutApi,
+  type Organization,
+  type UserRole,
+} from "@/lib/resumeApi";
 
 /** An account signed in on this browser. Lets people switch without typing the password again. */
 export interface SavedAccount {
@@ -24,6 +30,8 @@ interface AuthContextValue {
   approved: boolean;
   /** True for approved recruiters and administrators. */
   isRecruiter: boolean;
+  /** Recruiters: their company workspace. */
+  organization: Organization | null;
   isCandidate: boolean;
   login: (
     username: string,
@@ -51,7 +59,15 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-const STORAGE_KEYS = ["token", "username", "email", "loginAt", "role", "approved"] as const;
+const STORAGE_KEYS = [
+  "token",
+  "username",
+  "email",
+  "loginAt",
+  "role",
+  "approved",
+  "organization",
+] as const;
 const ACCOUNTS_KEY = "accounts";
 
 function readAccounts(): SavedAccount[] {
@@ -127,6 +143,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [role, setRole] = useState<UserRole | null>(readStoredRole);
   const [accounts, setAccounts] = useState<SavedAccount[]>(initialAccounts);
   const [approved, setApproved] = useState(() => readStoredValue("approved") !== "false");
+  const [organization, setOrganization] = useState<Organization | null>(() => {
+    try {
+      const stored = readStoredValue("organization");
+      return stored ? (JSON.parse(stored) as Organization) : null;
+    } catch {
+      return null;
+    }
+  });
 
   const saveAccounts = (next: SavedAccount[]) => {
     writeAccounts(next);
@@ -149,6 +173,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const isApproved = user.approved !== false;
         setApproved(isApproved);
         window.localStorage.setItem("approved", String(isApproved));
+        setOrganization(user.organization ?? null);
+        try {
+          if (user.organization) {
+            window.localStorage.setItem("organization", JSON.stringify(user.organization));
+          } else {
+            window.localStorage.removeItem("organization");
+          }
+        } catch {
+          // Storage can be unavailable; the organisation is fetched again next time.
+        }
         setAccounts((current) => {
           const next = current.map((account) =>
             account.token === token
@@ -180,6 +214,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setLoginAt(null);
           setIsStaff(false);
           setRole(null);
+          setOrganization(null);
           return;
         }
         toast.error(
@@ -267,6 +302,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setLoginAt(null);
     setIsStaff(false);
     setRole(null);
+    setOrganization(null);
   };
 
   const switchAccount = (name: string) => {
@@ -316,6 +352,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         role,
         approved,
         isRecruiter: role === "admin" || (role === "recruiter" && approved),
+        organization,
         isCandidate: role === "candidate",
         login,
         updateAccount,

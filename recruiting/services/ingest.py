@@ -230,10 +230,16 @@ def ingest_item(
     raw = item.content if item.content is not None else (item.text or "").encode("utf-8")
     checksum = hashlib.sha256(raw).hexdigest()
 
+    # A recruiter's upload goes to their organisation's pool; duplicates are checked there only.
+    organization = None
+    if owner is None and uploaded_by is not None:
+        from accounts.orgs import org_of
+
+        organization = org_of(uploaded_by)
     scope = (
         CandidateResume.objects.filter(owner=owner)
         if owner
-        else CandidateResume.objects.filter(owner__isnull=True)
+        else CandidateResume.objects.filter(owner__isnull=True, organization=organization)
     )
     duplicate = scope.filter(checksum=checksum).first()
     if duplicate:
@@ -261,6 +267,8 @@ def ingest_item(
         if resume is None:
             resume = CandidateResume(owner=owner)
         resume.uploaded_by = uploaded_by
+        if owner is None:
+            resume.organization = organization
         resume.source = (source or "Upload")[:60]
         resume.checksum = checksum
         resume.original_filename = os.path.basename(item.filename)[:255]

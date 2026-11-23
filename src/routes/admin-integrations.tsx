@@ -63,7 +63,7 @@ const GROUP_NOTES: Record<string, string> = {
   "External candidate sourcing":
     "Recruiters search these from Browse Candidates > External. Results are real public profiles.",
   "Live job search":
-    "Job seekers see these together under Browse Jobs > From job boards. Each board is fetched separately, so one being down does not stop the others.",
+    "Candidates see these together under Browse Jobs > From job boards. Each board is fetched separately, so one being down does not stop the others.",
 };
 
 function Integrations() {

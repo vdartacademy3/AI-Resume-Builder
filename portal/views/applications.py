@@ -1,7 +1,7 @@
 """Applications and interviews, seen from the candidate, recruiter or administrator side."""
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.http import HttpResponse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from recruiting.views.common import resume_file_response
 
-from ..models import WITHDRAWABLE, Application, Interview
+from ..models import WITHDRAWABLE, Application, CandidateProfile, Interview
 from ..serializers import (
     ApplicationCandidateUpdateSerializer,
     ApplicationRecruiterUpdateSerializer,
@@ -20,27 +20,35 @@ from ..serializers import (
     InterviewSerializer,
 )
 from ..services.lifecycle import clashing_interview, interview_ics
+from ..services.mailbox import recruiters_of
 from ..services.platform import log_activity, notify
-from .common import Page, error, is_candidate, is_recruiter, not_found
+from .common import Page, can_manage, error, is_candidate, is_recruiter, not_found, org_id_of
 
 STATUS_MESSAGES = {
     Application.Status.UNDER_REVIEW: "Your application is being reviewed.",
     Application.Status.SHORTLISTED: "Good news: you have been shortlisted.",
-    Application.Status.INTERVIEW: "You have been invited to interview.",
-    Application.Status.OFFERED: "You have received an offer.",
+    Application.Status.EMAIL_SENT: "The recruiter has sent you an email.",
+    Application.Status.INTERVIEW_SCHEDULED: "You have been invited to interview.",
+    Application.Status.INTERVIEWED: "Your interview is complete. The recruiter will be in touch.",
+    Application.Status.ASSESSMENT_PENDING: "An assessment is waiting for you.",
+    Application.Status.SELECTED: "Good news: you have been selected.",
+    Application.Status.OFFER_SENT: "You have received an offer.",
+    Application.Status.OFFER_ACCEPTED: "Your offer acceptance has been recorded.",
     Application.Status.HIRED: "Congratulations, you have been hired.",
     Application.Status.REJECTED: "The recruiter has decided not to move forward this time.",
+    Application.Status.ON_HOLD: "Your application is on hold for now.",
 }
 
 
 def visible_applications(user):
     queryset = Application.objects.select_related(
-        "job", "candidate", "candidate__candidate_profile", "resume"
-    ).prefetch_related("interviews")
+        "job", "job__organization", "candidate", "candidate__candidate_profile", "resume"
+    ).prefetch_related("interviews", "emails")
     if user.is_staff:
         return queryset
     if is_recruiter(user):
-        return queryset.filter(job__recruiter=user)
+        # Every recruiter of the organisation sees its applications.
+        return queryset.filter(job__organization_id=org_id_of(user) or -1)
     return queryset.filter(candidate=user)
 
 
@@ -67,12 +75,54 @@ def _filter(queryset, params):
     return queryset.order_by(ordering)
 
 
-def _record(application, new_status, actor_label):
-    application.history = [
-        *(application.history or []),
-        {"status": new_status, "at": timezone.now().isoformat(), "by": actor_label},
-    ]
+def _record(application, new_status, actor_label, user=None, note=""):
+    """Append a dated entry to the status history and set the new status."""
+    entry = {"status": new_status, "at": timezone.now().isoformat(), "by": actor_label}
+    if user is not None:
+        entry["by_name"] = user.get_username()
+    if note:
+        entry["note"] = note[:300]
+    application.history = [*(application.history or []), entry]
     application.status = new_status
+    if new_status == Application.Status.HIRED:
+        _mark_hired(application)
+
+
+def _mark_hired(application) -> None:
+    """Set the candidate's job status to Hired so other recruiters can skip them."""
+    profile, _ = CandidateProfile.objects.get_or_create(user=application.candidate)
+    if profile.job_status == CandidateProfile.JobStatus.HIRED:
+        return
+    profile.job_status = CandidateProfile.JobStatus.HIRED
+    profile.job_status_updated_at = timezone.now()
+    profile.save(update_fields=["job_status", "job_status_updated_at", "updated_at"])
+    notify(
+        application.candidate,
+        "Your job status is now Hired",
+        f"You were hired for {application.job.title}, so recruiters now see you as hired. "
+        "Change it in My Profile if you are still looking.",
+        "/profile",
+    )
+
+
+def record_status(application, new_status, user, note="") -> None:
+    """A recruiter moves an application to a new stage: history, notification and activity log."""
+    _record(application, new_status, "recruiter", user, note)
+    application.save(update_fields=["status", "history", "updated_at"])
+    notify(
+        application.candidate,
+        f"{application.job.title}: {application.get_status_display()}",
+        STATUS_MESSAGES.get(new_status, "Your application status changed."),
+        "/my-tracking",
+        email=True,
+    )
+    log_activity(
+        user,
+        f"application.{new_status}",
+        f"Set {application.candidate.username} to {application.get_status_display()} "
+        f"for '{application.job.title}'",
+        application,
+    )
 
 
 class ApplicationListView(APIView):
@@ -82,9 +132,20 @@ class ApplicationListView(APIView):
         queryset = _filter(visible_applications(request.user), request.query_params)
         paginator = Page()
         page = paginator.paginate_queryset(queryset, request, view=self)
-        return paginator.get_paginated_response(
+        response = paginator.get_paginated_response(
             ApplicationSerializer(page, many=True, context={"request": request}).data
         )
+        if request.query_params.get("with_counts") in {"1", "true"}:
+            # How many applications are at each stage (same filters, any status).
+            params = request.query_params.copy()
+            params.pop("status", None)
+            counted = _filter(visible_applications(request.user), params).order_by()
+            response.data["stage_counts"] = dict(
+                counted.values_list("status")
+                .annotate(total=Count("id"))
+                .values_list("status", "total")
+            )
+        return response
 
 
 class ApplicationDetailView(APIView):
@@ -104,23 +165,24 @@ class ApplicationDetailView(APIView):
         if application is None:
             return not_found("That application")
         user = request.user
-        manager = user.is_staff or (is_recruiter(user) and application.job.recruiter_id == user.pk)
+        manager = can_manage(user, application.job)
         if not manager:
             serializer = ApplicationCandidateUpdateSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
             if application.status not in WITHDRAWABLE:
                 return error("This application can no longer be withdrawn.")
-            _record(application, Application.Status.WITHDRAWN, "candidate")
+            _record(application, Application.Status.WITHDRAWN, "candidate", user)
             application.save(update_fields=["status", "history", "updated_at"])
             application.interviews.filter(status=Interview.Status.SCHEDULED).update(
                 status=Interview.Status.CANCELLED
             )
-            notify(
-                application.job.recruiter,
-                "Application withdrawn",
-                f"{user.username} withdrew from '{application.job.title}'.",
-                f"/applications?job={application.job_id}",
-            )
+            for recruiter in recruiters_of(application.job):
+                notify(
+                    recruiter,
+                    "Application withdrawn",
+                    f"{user.username} withdrew from '{application.job.title}'.",
+                    f"/candidate-tracking?application={application.pk}",
+                )
             log_activity(
                 user,
                 "application.withdraw",
@@ -139,7 +201,7 @@ class ApplicationDetailView(APIView):
             if new_status and new_status != application.status:
                 if application.status == Application.Status.WITHDRAWN:
                     return error("The candidate withdrew this application.")
-                _record(application, new_status, "recruiter")
+                _record(application, new_status, "recruiter", user, data.get("note", ""))
                 fields += ["status", "history"]
             application.save(update_fields=fields)
             if new_status and "status" in fields:
@@ -147,7 +209,7 @@ class ApplicationDetailView(APIView):
                     application.candidate,
                     f"{application.job.title}: {application.get_status_display()}",
                     STATUS_MESSAGES.get(new_status, "Your application status changed."),
-                    "/my-applications",
+                    "/my-tracking",
                     email=True,
                 )
                 log_activity(
@@ -209,9 +271,9 @@ class InterviewListView(APIView):
         )
         if application is None:
             return not_found("That application")
-        if not (request.user.is_staff or application.job.recruiter_id == request.user.pk):
+        if not can_manage(request.user, application.job):
             return error(
-                "Only the recruiter for this job can schedule interviews.",
+                "Only recruiters of the organisation that posted this job can schedule interviews.",
                 status.HTTP_403_FORBIDDEN,
             )
         if application.status in {Application.Status.WITHDRAWN, Application.Status.REJECTED}:
@@ -224,7 +286,7 @@ class InterviewListView(APIView):
         if scheduled_at < timezone.now():
             return error("Choose a date and time in the future.")
         clash = clashing_interview(
-            application.job.recruiter,
+            request.user,  # the recruiter running the interview
             scheduled_at,
             serializer.validated_data.get("duration_minutes", 30),
         )
@@ -236,15 +298,22 @@ class InterviewListView(APIView):
                 status.HTTP_409_CONFLICT,
             )
         interview = serializer.save(application=application, created_by=request.user)
-        if application.status != Application.Status.INTERVIEW:
-            _record(application, Application.Status.INTERVIEW, "recruiter")
+        if application.status != Application.Status.INTERVIEW_SCHEDULED:
+            when_text = timezone.localtime(scheduled_at).strftime("%d %b %Y, %H:%M")
+            _record(
+                application,
+                Application.Status.INTERVIEW_SCHEDULED,
+                "recruiter",
+                request.user,
+                f"{interview.get_mode_display()} on {when_text}",
+            )
             application.save(update_fields=["status", "history", "updated_at"])
         when = timezone.localtime(scheduled_at).strftime("%d %b %Y, %H:%M")
         notify(
             application.candidate,
             f"Interview scheduled: {application.job.title}",
             f"{interview.get_mode_display()} on {when}. {interview.location}".strip(),
-            "/my-applications",
+            "/my-tracking",
             email=True,
         )
         log_activity(
@@ -267,9 +336,10 @@ class InterviewDetailView(APIView):
         )
         if interview is None:
             return not_found("That interview")
-        if not (request.user.is_staff or interview.application.job.recruiter_id == request.user.pk):
+        if not can_manage(request.user, interview.application.job):
             return error(
-                "Only the recruiter for this job can change interviews.", status.HTTP_403_FORBIDDEN
+                "Only recruiters of the organisation that posted this job can change interviews.",
+                status.HTTP_403_FORBIDDEN,
             )
         data = request.data
         if "scheduled_at" in data:
@@ -285,7 +355,7 @@ class InterviewDetailView(APIView):
             if new_time < timezone.now():
                 return error("Choose a date and time in the future.")
             clash = clashing_interview(
-                interview.application.job.recruiter,
+                interview.created_by or interview.application.job.recruiter,
                 new_time,
                 serializer.validated_data.get("duration_minutes", interview.duration_minutes),
                 exclude_id=interview.pk,
@@ -298,6 +368,15 @@ class InterviewDetailView(APIView):
                 )
         before = (interview.scheduled_at, interview.status)
         interview = serializer.save()
+        application = interview.application
+        if (
+            interview.status == Interview.Status.COMPLETED
+            and before[1] != Interview.Status.COMPLETED
+            and application.status == Application.Status.INTERVIEW_SCHEDULED
+        ):
+            # Completing the interview moves the candidate on; the recruiter made this change.
+            _record(application, Application.Status.INTERVIEWED, "recruiter", request.user)
+            application.save(update_fields=["status", "history", "updated_at"])
         if (interview.scheduled_at, interview.status) != before:
             when = timezone.localtime(interview.scheduled_at).strftime("%d %b %Y, %H:%M")
             message = {
@@ -308,7 +387,7 @@ class InterviewDetailView(APIView):
                 interview.application.candidate,
                 f"Interview update: {interview.application.job.title}",
                 message,
-                "/my-applications",
+                "/my-tracking",
                 email=True,
             )
             log_activity(request.user, f"interview.{interview.status}", message, interview)
@@ -344,13 +423,13 @@ class ApplicationBulkView(APIView):
             for application in applications:
                 if application.status == new_status:
                     continue
-                _record(application, new_status, "recruiter")
+                _record(application, new_status, "recruiter", request.user)
                 application.save(update_fields=["status", "history", "updated_at"])
                 notify(
                     application.candidate,
                     f"{application.job.title}: {application.get_status_display()}",
                     STATUS_MESSAGES.get(new_status, "Your application status changed."),
-                    "/my-applications",
+                    "/my-tracking",
                     email=True,
                 )
                 changed += 1

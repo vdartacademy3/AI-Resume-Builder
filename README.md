@@ -25,26 +25,48 @@ platform settings.
 
 - **Three portals with their own sidebar and dashboard.** Every statistic is computed live from
   the database and links to the matching list.
+- **Organisation workspaces for recruiters.** Recruiters register and sign in with their official
+  company email; the domain decides the organisation (everyone `@vdart.com` shares the Vdart
+  workspace). Colleagues share job posts, applications, the talent pool, screenings, emails and
+  tracking; other organisations never see them. See [Organisations](#organisations).
+- **Candidate Tracking.** A shared recruitment journey per application with 13 stages (Applied,
+  Under review, Shortlisted, Email sent, Interview scheduled, Interviewed, Assessment pending,
+  Selected, Offer sent, Offer accepted, Hired, Rejected, On hold), a progress tracker, dated
+  history with who changed what, notes, and filters by stage, job and name. Candidates follow the
+  same progress read-only under **My Progress**, with interview details and messages.
+- **Integrated email with AI reply analysis.** Recruiters email shortlisted candidates from the
+  platform using templates (interview invitation and scheduling, follow-up, offer, rejection,
+  general). Every message and reply is stored on the candidate's profile. Replies are analysed
+  for interest, interview confirmation, requests for another date and offer decisions, and the
+  suggested stage waits for a recruiter to apply or dismiss it. See
+  [Email and reply analysis](#email-and-reply-analysis).
 - **Jobs and applications:** recruiters create, edit, publish, close and delete posts with salary,
   experience, qualifications, required skills and eligibility. Candidates search and filter
   (title, company, location, salary, experience, skills, type, work mode), read the full post, see
   their match, apply with a chosen resume and a cover note, withdraw while undecided, and report
-  bad posts. Recruiters update statuses (under review, shortlisted, interview, offered, hired,
-  rejected), keep private notes and schedule interviews; candidates are notified of every change.
+  bad posts. Recruiters move applications through the recruitment stages, keep private notes
+  and schedule interviews; candidates are notified of every change.
 - **Live jobs from job boards:** Browse Jobs has a second tab that combines live listings from
   Himalayas, Remotive, Jobicy, Arbeitnow and (with free keys) Adzuna into one list, with
   duplicates and expired listings removed. Search, filters (location, country, category,
   experience level, remote/hybrid/on site, employment type), relevance or newest-first sorting,
   pagination, bookmarks, a refresh button, a status chip per board and Apply now links to the
   board's own page. See [Live job search](#live-job-search).
-- **Candidate profile:** personal and contact details, preferred role, availability, skills,
-  education, work experience, links, a completion percentage, and a privacy switch that hides
-  email and phone from recruiters.
-- **Browse Candidates (recruiters):** an **Internal** tab with every registered job seeker (name,
-  preferred role, availability, skills, experience, education, location, contact details unless
-  hidden, latest resume and a full profile view) and an **External** tab with real public
-  developer profiles from GitHub, with skills taken from their repositories and "hireable" shown
-  as open to work. External results are live, labelled with their source and never stored or
+- **Job status on every candidate:** Open to work, Open to offers, Not looking or Hired, set by
+  the candidate on their profile (and set to Hired automatically when a recruiter hires them;
+  they can change it back). Recruiters see it everywhere, can filter to available candidates
+  only, and hired or not-looking people go last when candidates are ranked against a job.
+- **Candidate profile:** personal and contact details, preferred role, availability, job
+  preferences (work mode, employment type, locations), certifications, skills, education, work
+  experience, links, a completion percentage, and a privacy switch that hides email and phone
+  from recruiters.
+- **Browse Candidates (recruiters):** an **Internal** tab with every registered candidate,
+  technical or not (HR, sales, marketing, finance and more): search and filter by skills,
+  qualifications, education, certifications, experience, availability, job preferences and
+  technical vs non-technical, or pick one of your jobs to rank everyone by fit with an explained
+  score and an optional AI assessment (strengths, gaps, recommendation, interview questions).
+  The **External** tab adds real public developer profiles from GitHub for technical roles, with
+  skills taken from their repositories and "hireable" shown as open to work. External results are live, labelled with their source and never stored or
   simulated. The token stays in the server environment.
 - **Talent Pool:** every resume uploaded by candidates or recruiters, searchable by name, skills,
   education, experience, location and qualification, with the original file.
@@ -56,8 +78,7 @@ platform settings.
 - **Notifications** for applications, decisions, interviews and approvals, with an unread badge,
   also sent by email when SMTP is configured (sent in the background; a mail failure never blocks
   the action).
-- **Recruiter pipeline board** per job (Applied → Under review → Shortlisted → Interview → Offered →
-  Hired / Rejected): drag a card, or use its "Move to" menu with the keyboard. Bulk shortlist,
+- **Recruiter pipeline board** per job with a column for every recruitment stage: drag a card, or use its "Move to" menu with the keyboard. Bulk shortlist,
   reject or review from the applications list, and export applicants to Excel.
 - **Interviews:** schedule, reschedule (never into the past, never double-booking the recruiter),
   complete or cancel, and download an `.ics` invite for any calendar app.
@@ -212,7 +233,9 @@ writing tools; the local dataset model works independently.
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `EMAIL_USE_SSL`, `DEFAULT_FROM_EMAIL`, `EMAIL_FROM_NAME` | blank | SMTP for candidate emails and password reset. Blank disables email with a clear error. |
 | `EMAIL_BACKEND` | blank | Set `console` to print emails to the server terminal (development only). |
 | `RECRUITING_ORG_NAME` | `Our recruitment team` | Signature in candidate emails. |
-| `RECRUITER_EMAIL_DOMAINS` | blank | Blank lets anyone sign up as a recruiter with any email. Set comma-separated domains to restrict recruiter sign-up to them. |
+| `RECRUITER_EMAIL_DOMAINS` | blank | Blank: recruiters may sign up with any company domain (free mailboxes such as Gmail, Yahoo and Outlook are refused). Set comma-separated domains to allow only those companies. |
+| `CANDIDATE_REPLY_TO` | blank | Reply-To address on emails to candidates. Blank uses the sending recruiter's own address. |
+| `IMAP_HOST`, `IMAP_PORT`, `IMAP_USER`, `IMAP_PASSWORD`, `IMAP_FOLDER` | blank, `993`, blank, blank, `INBOX` | Optional mailbox read by `python manage.py fetch_candidate_replies` to bring candidates' email replies into their conversations. |
 | `RESUME_OCR_ENABLED` | `True` | Read scanned PDFs with built-in OCR. |
 | `RESUME_MAX_UPLOAD_MB`, `RESUME_MAX_FILES_PER_UPLOAD` | `5`, `50` | Upload limits. |
 | `GOOGLE_DRIVE_IMPORT_ENABLED` | `True` | Enable the public Google Drive importer. |
@@ -286,17 +309,62 @@ catalog; add layout CSS only when introducing a new layout.
 
 | Role | How to get it | Access |
 | --- | --- | --- |
-| Candidate | Default on sign-up | Candidate Portal: dashboard, Browse Jobs, My Applications, My Profile, Resume Builder, My Resumes, Job Match, AI Studio, notifications, settings |
-| Recruiter | Choose Recruiter on sign-up (any email, unless `RECRUITER_EMAIL_DOMAINS` restricts it), or an admin promotes the user. When **Require approval for new recruiters** is on, an admin must approve them first | Recruiter Portal: dashboard, Post a Job, Manage Jobs, Applications, Pipeline, Browse Candidates (internal and external), Talent Pool, Shortlisted, Interviews, Screening, Talent Analytics, Resume Builder |
+| Candidate | Default on sign-up (any email) | Candidate Portal: dashboard, Browse Jobs, My Progress, My Applications, My Profile, Resume Builder, My Resumes, Job Match, AI Studio, notifications, settings |
+| Recruiter | Choose Recruiter on sign-up with an official company email (or an admin promotes a user who has one). They join their email domain's organisation. When **Require approval for new recruiters** is on, an admin must approve them first | Recruiter Portal for their organisation: dashboard, Post a Job, Manage Jobs, Applications, Candidate Tracking, Pipeline, Browse Candidates (internal and external), Talent Pool, Shortlisted, Interviews, Screening, Talent Analytics, My Organisation, Resume Builder |
 | Admin | Django `is_staff` (`python manage.py createsuperuser`) | Admin Portal plus every recruiter tool |
 
 Create the first administrator with `python manage.py createsuperuser`, sign in and open
 **Manage Recruiters** or **Manage Candidates** from the sidebar. Signed-in users land on their
 portal's dashboard; the Resume Builder is at `/resume-builder`.
 
+## Organisations
+
+- A recruiter's organisation comes from their email domain and is created the first time someone
+  from that domain registers. Anyone who registers later with the same domain waits until a
+  colleague already in the workspace (or an administrator) approves them under **My
+  Organisation**, because typing an address does not prove the person works there. Declined
+  people become candidate accounts. Its name defaults to the domain (`vdart.com` becomes "Vdart") and
+  can be renamed under **My Organisation**, which also lists the colleagues in the workspace.
+- Recruiters must use a company address. Free mailboxes (Gmail, Yahoo, Outlook, iCloud, Proton
+  and similar) are refused at sign-up, at sign-in for recruiter accounts, and when an
+  administrator promotes a user. A recruiter can change their email only to another address at
+  the same domain.
+- Shared inside an organisation: job posts, applications, interviews, Candidate Tracking,
+  emails, talent-pool uploads, screenings and analytics. Never shared across organisations; every
+  rule is enforced on the server.
+- Candidates' own uploaded resumes are visible to every organisation (that is how they get
+  found), but each organisation keeps its own new / screened / shortlisted / not selected status
+  for them, and its own screening scores.
+- Administrators (staff) see every organisation.
+- Upgrading: existing recruiters with a company address join their domain's organisation;
+  existing recruiters with a personal address get a personal workspace, but cannot sign in until
+  an administrator changes their email to a company one (Manage Recruiters).
+
+## Email and reply analysis
+
+- Recruiters open **Send email** on a candidate in Candidate Tracking, on an application, or on a
+  talent-pool resume. Templates are filled in with the candidate, job, interview details and
+  organisation, and can be edited. Sending can also move the candidate to a stage (for example
+  Email sent or Offer sent).
+- With SMTP configured the message is emailed (Reply-To: `CANDIDATE_REPLY_TO` or the recruiter)
+  and also shown in the candidate's portal. Without SMTP, registered candidates still receive it
+  in the portal and the message says so; talent-pool candidates without an account cannot be
+  reached and the send fails clearly.
+- Replies arrive three ways: the candidate replies under **My Progress**; a recruiter pastes a
+  reply received in their own mailbox (**Log a reply**); or `python manage.py
+  fetch_candidate_replies` reads unread messages from the IMAP mailbox in `.env` and matches them
+  by the `Reference: AIRH-…` line every email carries (only from the candidate's own address,
+  each message once). Schedule it every few minutes with Task Scheduler or cron.
+- Each reply is analysed for: interested, not interested, interview confirmed, a different date
+  requested, offer accepted or declined, and whether a recruiter needs to act. With an AI model
+  configured the model reads the reply (as untrusted data); otherwise transparent keyword rules
+  do, and the result says which one was used. A suggested stage change is never applied
+  automatically: a recruiter applies or dismisses it.
+- Candidates never see the analysis or suggestions.
+
 ## Live job search
 
-Job seekers see live openings under **Browse Jobs > From job boards**. Each board is fetched in
+Candidates see live openings under **Browse Jobs > From job boards**. Each board is fetched in
 parallel and cached for 10 minutes (the Refresh button fetches again); one board failing never
 stops the others, and each shows its own status.
 
@@ -316,8 +384,15 @@ country in **Admin Portal > API Integrations**.
 
 ## External candidate search
 
-Recruiters find it under **Browse Candidates > External**. The main source is **GitHub**, which
-is free. Searches return real public developer profiles,
+Recruiters find it under **Browse Candidates > External**. It searches four public sources for
+real people (never invented): **GitHub**, **GitLab**, **Stack Overflow** and **ORCID**. Each
+result is labelled with its source, links to the profile and is not stored on the platform.
+GitHub, GitLab and Stack Overflow cover software roles; **ORCID covers every field** — civil,
+mechanical, electrical and other engineers, scientists and academics. For the broadest reach
+across all domains (including HR, sales and marketing practitioners, who have no public API),
+the **Internal** tab — registered candidates and uploaded resumes — is the main source.
+
+The main source is **GitHub**, which is free. Searches return real public developer profiles,
 filtered by job title or keywords, skills (programming languages become `language:` filters),
 location and years on GitHub. For each person the app also reads their own repositories, so the
 skills shown come from what they actually build (languages and topics; forks are ignored).
@@ -336,10 +411,15 @@ Create a GitHub token so searches are not limited to a few per hour:
 
 | Provider | Variable | Status |
 | --- | --- | --- |
-| [GitHub](https://docs.github.com/en/rest/search/search#search-users) | `GITHUB_TOKEN` | Main source. Works without a token at a very low rate limit. `GITHUB_SEARCH_ENABLED=False` removes it; an administrator can also switch it off in API Integrations. |
+| [GitHub](https://docs.github.com/en/rest/search/search#search-users) | `GITHUB_TOKEN` (optional) | Developer profiles; skills from their repositories; "hireable" = open to work. Works without a token at a low rate limit. |
+| [GitLab](https://docs.gitlab.com/ee/api/users.html) | `GITLAB_TOKEN` (required) | Developer profiles; skills from their public projects' languages. Needs a free read-only token (scope `read_api`); GitLab does not allow user search without one. |
+| [Stack Overflow](https://api.stackexchange.com/docs) | `STACKOVERFLOW_KEY` (optional) | Members, with skills taken from the tags they answer best. Keyless; searching by a skill finds its top people. An optional key only raises the daily quota. |
+| [ORCID](https://info.orcid.org/documentation/features/public-api/) | none (keyless) | People across **every field** (civil, mechanical and other engineers, scientists, academics), with affiliations from their public record. Search by role, field or skill plus a location. The one external source that is not software-only. |
 
+Each provider can be turned on or off in **Admin Portal > API Integrations**. Any that is not
+configured (for example GitLab with no token) is shown as such and simply contributes nothing.
 Candidate databases with real resumes (for example LinkedIn's recruiter APIs) are paid or
-partner-only, so GitHub is the source used here. Another
+partner-only and have no public search API, so they are not included. Another
 provider can be added as a class in `portal/services/external.py` with a `search()` method that
 returns the same fields. Contact external candidates in line with each provider's terms and privacy
 rules.
@@ -403,8 +483,9 @@ details are in [docs/API.md](docs/API.md).
 
 `scripts/e2e-portals.mjs` drives the whole workflow in a real browser: a candidate signs up,
 completes the profile, uploads a resume, saves and applies for a job; the recruiter shortlists,
-moves the candidate on the pipeline and schedules an interview; the candidate tracks it and
-downloads the invite; the admin checks the dashboard, settings, exports and logs. It also opens
+schedules an interview and emails the candidate from Candidate Tracking; the candidate replies
+under My Progress; the recruiter sees the analysed reply and updates the stage, which the
+candidate then sees; the candidate downloads the invite; the admin checks the dashboard, settings, exports and logs. It also opens
 every sidebar page for each role and checks phone width.
 
 It writes to the database, so back up `db.sqlite3` and `media/` first and restore them afterwards.

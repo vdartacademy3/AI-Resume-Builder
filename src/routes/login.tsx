@@ -93,6 +93,9 @@ function LoginPage() {
               {errors.username}
             </p>
           )}
+          <p className="mt-1 text-xs text-muted-foreground">
+            Recruiters sign in to their company workspace with their official work email.
+          </p>
         </div>
         <PasswordField
           id="login-password"

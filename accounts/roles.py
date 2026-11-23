@@ -1,6 +1,5 @@
 """Role helpers shared by views, permissions and serializers."""
 
-from django.conf import settings
 from rest_framework.authtoken.models import Token
 
 from .models import Profile
@@ -25,11 +24,19 @@ def get_role(user) -> str:
 
 
 def is_recruiter(user) -> bool:
-    """Approved recruiters and administrators."""
+    """Approved recruiters with a company email, and administrators.
+
+    Checked on every request, so a recruiter whose address is a personal mailbox (for example
+    an account from before organisations existed) loses access even with an old sign-in token.
+    """
     role = get_role(user)
     if role == ADMIN:
         return True
-    return role == RECRUITER and get_profile(user).approved
+    if role != RECRUITER or not get_profile(user).approved:
+        return False
+    from .orgs import is_company_email
+
+    return is_company_email(user.email)
 
 
 def is_pending_recruiter(user) -> bool:
@@ -41,12 +48,16 @@ def is_candidate(user) -> bool:
 
 
 def recruiter_signup_allowed(email: str) -> bool:
-    """Any email may register as a recruiter unless RECRUITER_EMAIL_DOMAINS limits it."""
-    domains = settings.RECRUITER_EMAIL_DOMAINS
-    if not domains:
-        return True
-    domain = email.rsplit("@", 1)[-1].lower()
-    return domain in domains
+    """Recruiters need a company address (never a free mailbox such as Gmail)."""
+    from .orgs import is_company_email
+
+    return is_company_email(email)
+
+
+def _organization(user):
+    from .orgs import org_of, organization_payload
+
+    return organization_payload(org_of(user))
 
 
 def user_payload(user, token: Token | None = None) -> dict:
@@ -57,6 +68,7 @@ def user_payload(user, token: Token | None = None) -> dict:
         "is_staff": user.is_staff,
         "role": get_role(user),
         "approved": user.is_staff or get_profile(user).approved,
+        "organization": _organization(user),
     }
     if token is not None:
         data["token"] = token.key

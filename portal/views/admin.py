@@ -14,6 +14,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import Profile
+from accounts.orgs import set_role
 from accounts.roles import get_profile
 from recruiting.services import jobs as job_search
 
@@ -41,7 +42,9 @@ ADMIN = [permissions.IsAuthenticated, IsAdmin]
 
 
 def _users():
-    return User.objects.select_related("profile", "candidate_profile").annotate(
+    return User.objects.select_related(
+        "profile", "profile__organization", "candidate_profile"
+    ).annotate(
         job_count=Count("job_posts", distinct=True),
         application_count=Count("applications", distinct=True),
         resume_count=Count("candidate_resumes", distinct=True),
@@ -81,6 +84,8 @@ def _filtered_users(params):
             Q(username__icontains=search)
             | Q(email__icontains=search)
             | Q(candidate_profile__full_name__icontains=search)
+            | Q(profile__organization__name__icontains=search)
+            | Q(profile__organization__domain__icontains=search)
         )
     return queryset.order_by("-date_joined")
 
@@ -141,8 +146,9 @@ class AdminUserDetailView(APIView):
                 return error(
                     "Administrators keep full access; change staff status in Django admin."
                 )
-            profile.role = data["role"]
-            profile.save(update_fields=["role", "updated_at"])
+            problem = set_role(user, profile, data["role"])
+            if problem:
+                return error(problem)
             changes.append(f"role set to {profile.role}")
         if not changes:
             return error("Nothing to change.")

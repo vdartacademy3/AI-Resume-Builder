@@ -16,7 +16,7 @@ from ..serializers import ApplySerializer, JobPostSerializer, ReportSerializer
 from ..services.lifecycle import close_expired_jobs
 from ..services.matching import score_candidate
 from ..services.platform import get_setting, log_activity, notify
-from .common import Page, can_manage, error, is_candidate, managed_jobs, not_found, number
+from .common import org_of, Page, can_manage, error, is_candidate, managed_jobs, not_found, number
 
 ORDERING = {
     "newest": "-created_at",
@@ -130,7 +130,7 @@ class JobListView(WriteThrottleMixin, APIView):
             return error(IsRecruiter.message, status.HTTP_403_FORBIDDEN)
         serializer = JobPostSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
-        job = serializer.save(recruiter=request.user)
+        job = serializer.save(recruiter=request.user, organization=org_of(request.user))
         log_activity(
             request.user, "job.create", f"Posted '{job.title}' ({job.get_status_display()})", job
         )

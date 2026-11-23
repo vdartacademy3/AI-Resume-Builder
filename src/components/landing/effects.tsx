@@ -21,11 +21,13 @@ export function Reveal({
   as: Tag = "div",
   className,
   delay = 0,
+  "aria-label": ariaLabel,
 }: {
   children: ReactNode;
   as?: ElementType;
   className?: string;
   delay?: number;
+  "aria-label"?: string;
 }) {
   const ref = useRef<HTMLElement | null>(null);
   const [visible, setVisible] = useState(false);
@@ -54,6 +56,7 @@ export function Reveal({
       ref={ref}
       className={cn("reveal", visible && "is-visible", className)}
       style={{ transitionDelay: `${delay}ms` }}
+      aria-label={ariaLabel}
     >
       {children}
     </Tag>

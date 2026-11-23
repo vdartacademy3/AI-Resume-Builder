@@ -93,6 +93,36 @@ const cand = await session(null);
 const candName = "cand" + Date.now().toString().slice(-6);
 {
   const { page } = cand;
+  await page.goto(APP + "/", { waitUntil: "networkidle" });
+  const recruiterEntry = page.getByRole("article", { name: "For recruiters" });
+  const candidateEntry = page.getByRole("article", { name: "For candidates" });
+  check(
+    "landing page has recruiter and candidate entry points",
+    (await recruiterEntry.count()) === 1 &&
+      (await candidateEntry.count()) === 1 &&
+      (await recruiterEntry.getByRole("link", { name: /Log in/ }).count()) === 1,
+  );
+  check(
+    "landing page uses 'candidates', never 'job seeker'",
+    !/job seeker/i.test(await page.locator("body").innerText()),
+  );
+  await recruiterEntry.getByRole("link", { name: /Register as a recruiter/ }).click();
+  await page.waitForURL(/\/signup\?role=recruiter/, { timeout: 10000 });
+  const workEmail = await page
+    .getByLabel("Work email")
+    .waitFor({ timeout: 10000 })
+    .then(() => true)
+    .catch(() => false);
+  check("recruiter registration asks for a work email", workEmail);
+  await page.getByLabel("Username").fill("gmailrecruiter");
+  await page.getByLabel("Work email").fill("someone@gmail.com");
+  await page.getByLabel("Password", { exact: true }).fill(PW);
+  await page.getByLabel("Confirm password").fill(PW);
+  await page.getByRole("button", { name: "Create account" }).click();
+  check(
+    "personal email is refused for recruiters",
+    (await page.getByText(/official company email/).count()) > 0,
+  );
   await page.goto(APP + "/signup", { waitUntil: "networkidle" });
   await page.getByLabel("Username").fill(candName);
   await page.getByLabel("Email").fill(candName + "@example.com");
@@ -123,6 +153,11 @@ const candName = "cand" + Date.now().toString().slice(-6);
   await page.goto(APP + "/profile", { waitUntil: "networkidle" });
   await page.getByLabel("Headline").fill("Business analyst, banking");
   await page.getByLabel("Preferred role").fill("Senior Business Analyst");
+  await page.getByRole("radio", { name: /Open to work/ }).click();
+  await page.getByLabel("Certifications").fill("CBAP, PMP");
+  await page.getByLabel("Preferred locations").fill("Chennai, Remote");
+  await page.getByRole("combobox", { name: "Preferred way of working" }).click();
+  await page.getByRole("option", { name: "Hybrid" }).click();
   await page.getByRole("combobox", { name: "Availability" }).click();
   await page.getByRole("option", { name: "Within 2 weeks" }).click();
   await page
@@ -216,8 +251,7 @@ const jobTitle = "Senior Business Analyst " + Date.now().toString().slice(-4);
   await page.getByLabel(/Meeting link/).fill("https://meet.example.com/ba-interview");
   await page.getByRole("button", { name: "Schedule and notify" }).click();
   await page
-    .getByText(/Interview scheduled/)
-    .first()
+    .getByText("Interview scheduled. The candidate was notified.")
     .waitFor({ timeout: 10000 });
   check("recruiter schedules an interview", true);
   await page.keyboard.press("Escape");
@@ -233,13 +267,49 @@ const jobTitle = "Senior Business Analyst " + Date.now().toString().slice(-4);
   await page.screenshot({ path: OUT + "/p-rec-dash.png" });
 }
 
+// ---------- Candidate Tracking: recruiter emails the candidate ----------
+{
+  const { page } = rec;
+  await page.goto(APP + "/candidate-tracking", { waitUntil: "networkidle" });
+  const row = page.locator("main article").filter({ hasText: jobTitle });
+  await row
+    .first()
+    .waitFor({ timeout: 20000 })
+    .catch(() => {});
+  check(
+    "candidate tracking lists the candidate at Interview scheduled",
+    (await row.count()) === 1 && (await row.getByText("Interview scheduled").count()) > 0,
+  );
+  check(
+    "progress tracker shown",
+    (await row.getByRole("progressbar", { name: /Interview scheduled/ }).count()) === 1,
+  );
+  await row.getByRole("button", { name: /^Open / }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("tab", { name: /Emails/ }).click();
+  await dialog.getByRole("button", { name: "Send email" }).first().click();
+  const form = dialog.getByRole("form", { name: "Write an email" });
+  await form.locator("#email-kind").waitFor({ timeout: 10000 });
+  await form.locator("#email-kind").selectOption("interview_scheduling");
+  const subject = await form.getByLabel("Subject").inputValue();
+  check("email template is filled in", subject.includes(jobTitle), subject);
+  await form.getByRole("button", { name: "Send email" }).click();
+  await dialog
+    .getByRole("article", { name: /Message to the candidate/ })
+    .first()
+    .waitFor({ timeout: 15000 });
+  check("recruiter sends an email from the platform", true);
+  await page.screenshot({ path: OUT + "/p-tracking-email.png" });
+  await page.keyboard.press("Escape");
+}
+
 // ---------- Candidate tracks progress ----------
 {
   const { page } = cand;
   await page.goto(APP + "/my-applications", { waitUntil: "networkidle" });
   check(
     "candidate sees Interview status",
-    (await page.getByText("Interview", { exact: true }).count()) > 0,
+    (await page.getByText("Interview scheduled", { exact: true }).count()) > 0,
   );
   check(
     "candidate sees interview details",
@@ -248,6 +318,28 @@ const jobTitle = "Senior Business Analyst " + Date.now().toString().slice(-4);
   check("status history shown", (await page.getByText("Shortlisted").count()) > 0);
   const badge = await page.getByRole("link", { name: /Notifications, \d+ unread/ }).count();
   check("notification badge shows unread updates", badge > 0);
+  await page.goto(APP + "/my-tracking", { waitUntil: "networkidle" });
+  const card = page.getByRole("article", { name: jobTitle });
+  check(
+    "candidate tracking page shows the same stage",
+    (await card.getByRole("progressbar", { name: /Interview scheduled/ }).count()) === 1,
+  );
+  check("candidate sees the new message", (await card.getByText(/1 new message/).count()) === 1);
+  check(
+    "candidate sees the recruiter's email",
+    (await card.getByText(/Your interview for/).count()) > 0,
+  );
+  check(
+    "candidate does not see the analysis",
+    (await card.getByText(/Keyword analysis|AI analysis/).count()) === 0,
+  );
+  await card
+    .getByLabel("Reply to the recruiter")
+    .fill("Thank you. I'm not available on Monday, could we reschedule to another date?");
+  await card.getByRole("button", { name: "Send reply" }).click();
+  await page.getByText("Reply sent to the recruiter").waitFor({ timeout: 10000 });
+  check("candidate replies in the platform", true);
+  await page.screenshot({ path: OUT + "/p-my-tracking.png" });
   await page.goto(APP + "/notifications", { waitUntil: "networkidle" });
   check(
     "notifications list the updates",
@@ -266,6 +358,58 @@ const jobTitle = "Senior Business Analyst " + Date.now().toString().slice(-4);
   await page.screenshot({ path: OUT + "/p-cand-apps.png" });
 }
 
+// ---------- Recruiter acts on the reply; the candidate sees the change ----------
+{
+  const { page } = rec;
+  await page.goto(APP + "/candidate-tracking", { waitUntil: "networkidle" });
+  const row = page.locator("main article").filter({ hasText: jobTitle });
+  check(
+    "reply needing action is flagged",
+    (await row.getByText(/Reply needs action|Suggested update/).count()) > 0,
+  );
+  await row.getByRole("button", { name: /^Open / }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("tab", { name: /Emails/ }).click();
+  await dialog
+    .getByText("Asked for a different interview date")
+    .first()
+    .waitFor({ timeout: 10000 });
+  check("reply is analysed (different date requested)", true);
+  await dialog.locator("#track-stage").selectOption("offer_sent");
+  await dialog.getByLabel("Note (optional)").fill("Offer approved by hiring manager");
+  await dialog.getByRole("button", { name: "Update stage" }).click();
+  await page.getByText(/Moved to Offer sent/).waitFor({ timeout: 10000 });
+  await dialog.getByRole("tab", { name: "History" }).click();
+  check(
+    "stage history records who, when and the note",
+    (await dialog.getByText("Offer approved by hiring manager").count()) === 1 &&
+      (await dialog.getByText(/by e2e_rec/).count()) > 0,
+  );
+  await page.keyboard.press("Escape");
+
+  await page.goto(APP + "/organization", { waitUntil: "networkidle" });
+  check(
+    "organisation workspace lists its recruiters",
+    (await page.getByText("e2e_rec", { exact: true }).count()) === 1 &&
+      (await page.getByText(/@example\.com address/).count()) === 1,
+  );
+}
+{
+  const { page } = cand;
+  await page.goto(APP + "/my-tracking", { waitUntil: "networkidle" });
+  check(
+    "candidate sees the recruiter's update",
+    (await page
+      .getByRole("article", { name: jobTitle })
+      .getByRole("progressbar", { name: /Offer sent/ })
+      .count()) === 1,
+  );
+  check(
+    "candidate cannot change the stage",
+    (await page.getByRole("button", { name: "Update stage" }).count()) === 0,
+  );
+}
+
 // ---------- Browse Candidates: internal tab (registered candidates) ----------
 {
   const { page } = rec;
@@ -279,12 +423,35 @@ const jobTitle = "Senior Business Analyst " + Date.now().toString().slice(-4);
   await page.getByText("Looking for: Senior Business Analyst").first().waitFor({ timeout: 10000 });
   const card = page.locator("article").filter({ hasText: "Looking for: Senior Business Analyst" });
   check(
+    "recruiter sees the candidate's job status",
+    (await card.getByText("Open to work").count()) > 0,
+  );
+  await page.getByRole("combobox", { name: "Job status" }).click();
+  await page.getByRole("option", { name: /Available \(hide hired/ }).click();
+  await card
+    .first()
+    .waitFor({ timeout: 10000 })
+    .catch(() => {});
+  check("Available filter keeps open-to-work candidates", (await card.count()) > 0);
+  check(
     "internal tab shows the registered candidate with role and availability",
     (await card.getByText("Within 2 weeks").count()) > 0,
   );
   check(
     "internal candidate card offers the resume",
     (await card.first().getByRole("button", { name: "Resume" }).count()) === 1,
+  );
+  await page.getByRole("combobox", { name: "Evaluate against one of your jobs" }).click();
+  await page.getByRole("option", { name: jobTitle }).click();
+  const ranked = await page
+    .getByText(/Fit \d+\/100/)
+    .first()
+    .waitFor({ timeout: 15000 })
+    .then(() => true)
+    .catch(() => false);
+  check(
+    "candidates are ranked against a job",
+    ranked && (await page.getByText(/best fit first/).count()) === 1,
   );
   await card.first().getByRole("button", { name: "View profile" }).click();
   await page.getByRole("dialog").getByText("Applied to your jobs").waitFor({ timeout: 10000 });
@@ -588,21 +755,23 @@ await fetch(API + "/portal/admin/settings/", {
   await page.goto(APP + "/manage-jobs", { waitUntil: "networkidle" });
   await page.locator("main").getByRole("link", { name: "Pipeline" }).first().click();
   await page.waitForURL(/\/pipeline/, { timeout: 10000 });
-  const interviewColumn = page.getByRole("region", { name: /^Interview, 1 candidates/ });
-  await interviewColumn.waitFor({ timeout: 15000 }).catch(() => {});
+  // The candidate was moved to Offer sent from Candidate Tracking earlier.
+  const offerColumn = page.getByRole("region", { name: /^Offer sent, 1 candidates/ });
+  await offerColumn.waitFor({ timeout: 15000 }).catch(() => {});
+  check("pipeline shows the candidate in the Offer sent column", (await offerColumn.count()) === 1);
   check(
-    "pipeline shows the candidate in the Interview column",
-    (await interviewColumn.count()) === 1,
+    "pipeline has a column for every stage",
+    (await page.getByRole("region", { name: /candidates/ }).count()) === 13,
   );
   await page.screenshot({ path: OUT + "/p-pipeline.png" });
   await page
     .getByLabel(/^Move .* to$/)
     .first()
-    .selectOption("offered");
-  await page.getByText(/moved to Offered/).waitFor({ timeout: 10000 });
+    .selectOption("offer_accepted");
+  await page.getByText(/moved to Offer accepted/).waitFor({ timeout: 10000 });
   check(
     "pipeline moves a candidate (keyboard-accessible menu)",
-    (await page.getByRole("region", { name: /^Offered, 1 candidates/ }).count()) === 1,
+    (await page.getByRole("region", { name: /^Offer accepted, 1 candidates/ }).count()) === 1,
   );
 
   await page.goto(APP + "/applications", { waitUntil: "networkidle" });

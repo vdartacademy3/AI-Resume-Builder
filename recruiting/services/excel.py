@@ -6,6 +6,8 @@ import io
 
 import xlsxwriter
 
+from ..models import CandidateResume
+
 RESULT_COLUMNS = [
     ("Rank", 7),
     ("Score (%)", 10),
@@ -78,18 +80,36 @@ def _join(values):
     return ", ".join(values or [])
 
 
-def screening_workbook(run, results) -> bytes:
+def _contact(resume) -> tuple[str, str]:
+    """Email and phone, blank when a registered candidate hid them from recruiters."""
+    owner = resume.owner if resume.owner_id else None
+    profile = getattr(owner, "candidate_profile", None) if owner else None
+    if profile is not None and not profile.contact_visible:
+        return "", ""
+    return resume.email, resume.phone
+
+
+def _status_label(resume, statuses=None) -> str:
+    """The exporting organisation's own status (see services/scope.py)."""
+    status = getattr(resume, "org_status", None)
+    if status is None and statuses is not None and resume.owner_id:
+        status = statuses.get(resume.pk, CandidateResume.Status.NEW)
+    return CandidateResume.Status(status or resume.status).label
+
+
+def screening_workbook(run, results, statuses=None) -> bytes:
     rows = []
     for result in results:
         resume = result.resume
+        email, phone = _contact(resume)
         rows.append(
             [
                 result.rank,
                 result.score,
                 "Yes" if result.shortlisted else "No",
                 resume.name,
-                resume.email,
-                resume.phone,
+                email,
+                phone,
                 resume.location,
                 resume.qualification,
                 resume.experience_years,
@@ -100,7 +120,7 @@ def screening_workbook(run, results) -> bytes:
                 resume.linkedin,
                 resume.github,
                 resume.visa_status,
-                resume.get_status_display(),
+                _status_label(resume, statuses),
                 run.job_title,
                 run.job_location,
                 run.job_type,
@@ -116,8 +136,7 @@ def pool_workbook(resumes) -> bytes:
     rows = [
         [
             r.name,
-            r.email,
-            r.phone,
+            *_contact(r),
             r.location,
             r.qualification,
             r.experience_years,
@@ -126,7 +145,7 @@ def pool_workbook(resumes) -> bytes:
             r.linkedin,
             r.github,
             r.visa_status,
-            r.get_status_display(),
+            _status_label(r),
             r.source,
             r.original_filename,
             r.created_at.strftime("%Y-%m-%d %H:%M"),

@@ -21,7 +21,7 @@ import { navFor } from "@/components/portal/nav";
 
 /** Landing-page sections the public navigation scrolls to. */
 const SECTION_LINKS = [
-  { id: "portals", label: "Portals" },
+  { id: "get-started", label: "Who it's for" },
   { id: "features", label: "Features" },
   { id: "how-it-works", label: "How it works" },
   { id: "ai-tools", label: "AI tools" },
@@ -81,7 +81,7 @@ function useActiveSection(enabled: boolean) {
   return active;
 }
 
-const ROLE_LABEL = { candidate: "Job seeker", recruiter: "Recruiter", admin: "Admin" } as const;
+const ROLE_LABEL = { candidate: "Candidate", recruiter: "Recruiter", admin: "Admin" } as const;
 
 function AccountMenu() {
   const { username, email, loginAt, logout, logoutAll, accounts, switchAccount } = useAuth();

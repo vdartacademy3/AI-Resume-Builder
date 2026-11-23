@@ -8,6 +8,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from accounts.emailing import EmailNotConfigured, delivery_mode
+from accounts.orgs import org_of
 
 from ..models import CandidateResume, ScreeningRun
 from ..serializers import (
@@ -20,6 +21,8 @@ from ..serializers import (
 from ..services import analytics
 from ..services.excel import screening_workbook
 from ..services.notifications import default_templates, send_notifications
+from ..serializers import scope_context
+from ..services.scope import pool_for, runs_for, statuses_for
 from ..services.screening import (
     MAX_RESUMES_PER_RUN,
     run_screening,
@@ -30,19 +33,29 @@ from .common import xlsx_response
 from .pool import RECRUITER
 
 
-def _runs():
-    return ScreeningRun.objects.select_related("created_by").annotate(
-        result_count=Count("results"),
-        shortlisted_count=Count("results", filter=Q(results__shortlisted=True)),
-        top_score=Max("results__score"),
+def _runs(user):
+    return (
+        runs_for(user)
+        .select_related("created_by")
+        .annotate(
+            result_count=Count("results"),
+            shortlisted_count=Count("results", filter=Q(results__shortlisted=True)),
+            top_score=Max("results__score"),
+        )
     )
 
 
-def _run_payload(run):
+def _run_payload(run, user):
     results = run.results.select_related("resume").order_by("rank")
+    context = scope_context(user)
+    # Statuses shown for the run's organisation (admins see the run's own organisation too).
+    context["org_id"] = run.organization_id if user.is_staff else context["org_id"]
+    context["statuses"] = statuses_for(
+        context["org_id"], list(results.values_list("resume_id", flat=True))
+    )
     return {
-        "run": ScreeningRunSerializer(_runs().get(pk=run.pk)).data,
-        "results": ScreeningResultSerializer(results, many=True).data,
+        "run": ScreeningRunSerializer(_runs(user).get(pk=run.pk)).data,
+        "results": ScreeningResultSerializer(results, many=True, context=context).data,
     }
 
 
@@ -50,18 +63,18 @@ class ScreeningRunListView(APIView):
     permission_classes = RECRUITER
 
     def get(self, request):
-        runs = _runs().order_by("-created_at")[:100]
+        runs = _runs(request.user).order_by("-created_at")[:100]
         return Response({"results": ScreeningRunSerializer(runs, many=True).data})
 
     def post(self, request):
         serializer = ScreeningRunCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        resumes = CandidateResume.objects.all()
+        resumes = pool_for(request.user)
         if data.get("resume_ids"):
             resumes = resumes.filter(pk__in=data["resume_ids"])
         if not data.get("include_rejected"):
-            resumes = resumes.exclude(status=CandidateResume.Status.REJECTED)
+            resumes = resumes.exclude(org_status=CandidateResume.Status.REJECTED)
         resumes = list(resumes.order_by("-created_at")[:MAX_RESUMES_PER_RUN])
         if not resumes:
             return Response(
@@ -70,6 +83,7 @@ class ScreeningRunListView(APIView):
             )
         run = ScreeningRun(
             created_by=request.user,
+            organization=org_of(request.user),
             job_title=data.get("job_title", "").strip(),
             job_description=data["job_description"].strip(),
             job_location=data.get("job_location", "").strip(),
@@ -79,20 +93,20 @@ class ScreeningRunListView(APIView):
             client_lead=data.get("client_lead", "").strip(),
         )
         run_screening(run, resumes)
-        return Response(_run_payload(run), status=status.HTTP_201_CREATED)
+        return Response(_run_payload(run, request.user), status=status.HTTP_201_CREATED)
 
 
 class ScreeningRunDetailView(APIView):
     permission_classes = RECRUITER
 
     def get(self, request, pk):
-        run = ScreeningRun.objects.filter(pk=pk).first()
+        run = runs_for(request.user).filter(pk=pk).first()
         if run is None:
             return Response({"error": "Screening not found."}, status=status.HTTP_404_NOT_FOUND)
-        return Response(_run_payload(run))
+        return Response(_run_payload(run, request.user))
 
     def delete(self, request, pk):
-        run = ScreeningRun.objects.filter(pk=pk).first()
+        run = runs_for(request.user).filter(pk=pk).first()
         if run is None:
             return Response({"error": "Screening not found."}, status=status.HTTP_404_NOT_FOUND)
         run.delete()
@@ -103,7 +117,7 @@ class ShortlistView(APIView):
     permission_classes = RECRUITER
 
     def post(self, request, pk):
-        run = ScreeningRun.objects.filter(pk=pk).first()
+        run = runs_for(request.user).filter(pk=pk).first()
         if run is None:
             return Response({"error": "Screening not found."}, status=status.HTTP_404_NOT_FOUND)
         serializer = ShortlistSerializer(data=request.data)
@@ -113,7 +127,7 @@ class ShortlistView(APIView):
             changed = set_shortlisted(run, data["result_ids"], data["shortlisted"])
         else:
             changed = shortlist_by_range(run, data["min_score"], data["max_score"], data["top_n"])
-        payload = _run_payload(run)
+        payload = _run_payload(run, request.user)
         payload["changed"] = changed
         return Response(payload)
 
@@ -122,7 +136,7 @@ class ScreeningExportView(APIView):
     permission_classes = RECRUITER
 
     def get(self, request, pk):
-        run = ScreeningRun.objects.filter(pk=pk).first()
+        run = runs_for(request.user).filter(pk=pk).first()
         if run is None:
             return Response({"error": "Screening not found."}, status=status.HTTP_404_NOT_FOUND)
         results = run.results.select_related("resume").order_by("rank")
@@ -146,7 +160,10 @@ class ScreeningExportView(APIView):
             return Response({"error": message}, status=status.HTTP_400_BAD_REQUEST)
         stamp = timezone.now().strftime("%Y%m%d_%H%M")
         name = {"shortlisted": "shortlisted", "selected": "selected"}.get(scope, "screening")
-        return xlsx_response(screening_workbook(run, results), f"{name}_candidates_{stamp}.xlsx")
+        statuses = statuses_for(run.organization_id, [r.resume_id for r in results])
+        return xlsx_response(
+            screening_workbook(run, results, statuses), f"{name}_candidates_{stamp}.xlsx"
+        )
 
 
 class EmailTemplatesView(APIView):
@@ -168,7 +185,7 @@ class SendEmailsView(APIView):
         template = default_templates()[data["kind"]]
         subject = data.get("subject", "").strip() or template["subject"]
         body = data.get("body", "").strip() or template["body"]
-        resumes = list(CandidateResume.objects.filter(pk__in=data["resume_ids"]))
+        resumes = list(pool_for(request.user).filter(pk__in=data["resume_ids"]))
         if not resumes:
             return Response(
                 {"error": "No matching candidates were found."}, status=status.HTTP_400_BAD_REQUEST
@@ -207,7 +224,7 @@ class AnalyticsView(APIView):
                 return Response(
                     {"date": "Use the YYYY-MM-DD format."}, status=status.HTTP_400_BAD_REQUEST
                 )
-        return Response(analytics.compute(filters))
+        return Response(analytics.compute(filters, request.user))
 
 
 class RecruitingStatusView(APIView):

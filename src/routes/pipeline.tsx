@@ -30,15 +30,10 @@ export const Route = createFileRoute("/pipeline")({
   ),
 });
 
-const COLUMNS: ApplicationStatus[] = [
-  "applied",
-  "under_review",
-  "shortlisted",
-  "interview",
-  "offered",
-  "hired",
-  "rejected",
-];
+// Every stage a recruiter can set (withdrawn is the candidate's own choice).
+const COLUMNS: ApplicationStatus[] = APPLICATION_STATUS.map((s) => s.value).filter(
+  (value) => value !== "withdrawn",
+);
 const LABEL = Object.fromEntries(APPLICATION_STATUS.map((s) => [s.value, s.label])) as Record<
   ApplicationStatus,
   string

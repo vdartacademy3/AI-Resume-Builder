@@ -12,8 +12,16 @@ import { PageShell, RoleGate } from "@/components/recruiting/PageShell";
 import { ErrorNote, LoadingRows } from "@/components/portal/ui";
 import { useLoad } from "@/components/portal/hooks";
 import { FilterSelect } from "@/components/recruiting/widgets";
-import { AVAILABILITY, portalApi, type CandidateProfile } from "@/lib/portalApi";
+import {
+  AVAILABILITY,
+  EMPLOYMENT_TYPES,
+  JOB_STATUS,
+  portalApi,
+  WORK_MODES,
+  type CandidateProfile,
+} from "@/lib/portalApi";
 import { getApiErrorMessage } from "@/lib/resumeApi";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/profile")({
   component: () => (
@@ -49,6 +57,7 @@ function Field({
 }
 
 const FIELD_FOR: Record<string, string> = {
+  "job status": "p-job-status",
   "full name": "p-name",
   headline: "p-headline",
   "phone number": "p-phone",
@@ -71,12 +80,14 @@ function ProfilePage() {
   const { data, error, loading, reload, setData } = useLoad(() => portalApi.profile(), []);
   const [form, setForm] = useState<CandidateProfile | null>(null);
   const [skills, setSkills] = useState("");
+  const [certifications, setCertifications] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (data) {
       setForm(data);
       setSkills(data.skills.join(", "));
+      setCertifications((data.certifications ?? []).join(", "));
     }
   }, [data]);
 
@@ -105,6 +116,14 @@ function ProfilePage() {
         headline: form.headline,
         preferred_role: form.preferred_role,
         availability: form.availability,
+        job_status: form.job_status ?? "",
+        preferred_work_mode: form.preferred_work_mode ?? "",
+        preferred_employment_type: form.preferred_employment_type ?? "",
+        preferred_locations: form.preferred_locations ?? "",
+        certifications: certifications
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
         phone: form.phone,
         location: form.location,
         about: form.about,
@@ -165,6 +184,48 @@ function ProfilePage() {
       </section>
 
       <form onSubmit={save} className="space-y-6">
+        <section className="toon space-y-3 p-5" aria-labelledby="job-status-heading">
+          <div>
+            <h2 id="job-status-heading" className="font-display text-lg font-bold">
+              Job status
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Tell recruiters whether you are looking. Recruiters can hide people who are hired or
+              not looking, so keep it up to date.
+              {form.job_status_updated_at &&
+                ` Last changed ${new Date(form.job_status_updated_at).toLocaleDateString()}.`}
+            </p>
+          </div>
+          <div
+            id="p-job-status"
+            role="radiogroup"
+            aria-labelledby="job-status-heading"
+            className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
+          >
+            {JOB_STATUS.map((option) => {
+              const selected = form.job_status === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => set("job_status", option.value)}
+                  className={cn(
+                    "rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    selected
+                      ? "border-primary bg-primary/10"
+                      : "border-border hover:border-primary/50",
+                  )}
+                >
+                  <span className="block text-sm font-semibold">{option.label}</span>
+                  <span className="block text-xs text-muted-foreground">{option.hint}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
         <section className="toon space-y-4 p-5">
           <h2 className="font-display text-lg font-bold">Personal and contact information</h2>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -202,6 +263,7 @@ function ProfilePage() {
               />
             </Field>
             <FilterSelect
+              formLabel
               id="p-availability"
               label="Availability"
               value={form.availability ?? ""}
@@ -209,6 +271,55 @@ function ProfilePage() {
               options={AVAILABILITY}
               onChange={(value) => set("availability", value as CandidateProfile["availability"])}
             />
+            <FilterSelect
+              formLabel
+              id="p-work-mode"
+              label="Preferred way of working"
+              value={form.preferred_work_mode ?? ""}
+              allLabel="Any"
+              options={WORK_MODES}
+              onChange={(value) =>
+                set("preferred_work_mode", value as CandidateProfile["preferred_work_mode"])
+              }
+            />
+            <FilterSelect
+              formLabel
+              id="p-employment-type"
+              label="Preferred employment type"
+              value={form.preferred_employment_type ?? ""}
+              allLabel="Any"
+              options={EMPLOYMENT_TYPES}
+              onChange={(value) =>
+                set(
+                  "preferred_employment_type",
+                  value as CandidateProfile["preferred_employment_type"],
+                )
+              }
+            />
+            <Field
+              id="p-pref-locations"
+              label="Preferred locations"
+              hint="Cities or regions you would work in, separated by commas."
+            >
+              <Input
+                id="p-pref-locations"
+                value={form.preferred_locations ?? ""}
+                maxLength={200}
+                placeholder="e.g. Chennai, Bengaluru, Remote"
+                onChange={(e) => set("preferred_locations", e.target.value)}
+              />
+            </Field>
+            <Field
+              id="p-certifications"
+              label="Certifications"
+              hint="Separate with commas, for example SHRM-CP, Google Ads, AWS Cloud Practitioner."
+            >
+              <Input
+                id="p-certifications"
+                value={certifications}
+                onChange={(e) => setCertifications(e.target.value)}
+              />
+            </Field>
             <Field id="p-email" label="Email" hint="Change it in Settings.">
               <Input id="p-email" value={form.email} disabled />
             </Field>

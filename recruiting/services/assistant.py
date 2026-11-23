@@ -166,14 +166,18 @@ def _own_application(user):
 def _status_facts(user, question: str) -> str:
     """Status information as plain sentences, used both as a reply and as model context."""
     if is_recruiter(user):
+        from .scope import pool_for
+
+        pool = pool_for(user)  # only this organisation's view of the talent pool
         email_match = EMAIL_RE.search(question)
         if email_match:
-            resume = CandidateResume.objects.filter(email__iexact=email_match.group(0)).first()
+            resume = pool.filter(email__iexact=email_match.group(0)).first()
             if not resume:
                 return f"No application was found for {email_match.group(0)}."
-            return f"{resume.name or resume.email}: {resume.get_status_display()}."
+            label = CandidateResume.Status(resume.org_status).label
+            return f"{resume.name or resume.email}: {label}."
         counts = {
-            status: CandidateResume.objects.filter(status=status).count()
+            status: pool.filter(org_status=status).count()
             for status in CandidateResume.Status.values
         }
         return (
@@ -182,6 +186,20 @@ def _status_facts(user, question: str) -> str:
             f"{counts['shortlisted']} shortlisted, {counts['rejected']} not selected. "
             "Include a candidate's email address to check one application."
         )
+    from portal.models import Application
+
+    applications = list(
+        Application.objects.filter(candidate=user).select_related("job").order_by("-updated_at")[:5]
+    )
+    if applications:
+        lines = "; ".join(
+            f"{app.job.title} at {app.job.company}: {app.get_status_display()}"
+            for app in applications
+        )
+        return (
+            f"Your applications: {lines}. Open Candidate Tracking for the full timeline, "
+            "emails and interview details."
+        )
     resume = _own_application(user)
     if not resume:
         return (
@@ -189,8 +207,8 @@ def _status_facts(user, question: str) -> str:
             "Job Match page to apply."
         )
     return (
-        f"Your application status is: {resume.get_status_display()}. "
-        f"{status_message(resume.status)}"
+        "Your resume is on AI Resume Hub, so recruiters can find it. You have not applied to a "
+        "job yet: browse jobs and apply to start tracking your progress."
     )
 
 

@@ -2,6 +2,31 @@ from django.conf import settings
 from django.db import models
 
 
+class Organization(models.Model):
+    """A company workspace. Recruiters belong to the organisation of their work email domain."""
+
+    name = models.CharField(max_length=150)
+    domain = models.CharField(
+        max_length=150,
+        blank=True,
+        help_text="Work email domain, for example vdart.com. Blank for a personal workspace.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["domain"],
+                condition=~models.Q(domain=""),
+                name="one_organization_per_domain",
+            )
+        ]
+
+    def __str__(self):
+        return self.name
+
+
 class Profile(models.Model):
     """Application role for a user.
 
@@ -19,6 +44,14 @@ class Profile(models.Model):
         related_name="profile",
     )
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.CANDIDATE)
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="members",
+        help_text="Recruiters only: the company workspace they belong to.",
+    )
     approved = models.BooleanField(
         default=True,
         help_text="Recruiters waiting for administrator approval have this switched off.",

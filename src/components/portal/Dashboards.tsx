@@ -12,6 +12,7 @@ import {
   FolderArchive,
   Globe,
   Hourglass,
+  ListChecks,
   Search,
   ShieldAlert,
   SquarePlus,
@@ -32,6 +33,74 @@ import type {
   RecruiterDashboard,
 } from "@/lib/portalApi";
 import { ApplicationBadge, StatCard } from "./ui";
+import { cn } from "@/lib/utils";
+
+type Step = {
+  done: boolean;
+  title: string;
+  text: string;
+  to: string;
+  search?: Record<string, string>;
+};
+
+/** First steps for a new account. Hidden once every step is done. */
+function GettingStarted({ title, steps }: { title: string; steps: Step[] }) {
+  const done = steps.filter((step) => step.done).length;
+  if (done === steps.length) return null;
+  return (
+    <section className="toon p-5" aria-labelledby="getting-started-heading">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="getting-started-heading" className="font-display text-lg font-bold">
+          {title}
+        </h2>
+        <span className="text-sm text-muted-foreground">
+          {done} of {steps.length} done
+        </span>
+      </div>
+      <Progress value={(done / steps.length) * 100} className="mt-3" aria-label="Setup progress" />
+      <ol className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {steps.map((step, index) => (
+          <li key={step.title}>
+            <Link
+              to={step.to}
+              search={step.search}
+              className={cn(
+                "flex h-full gap-3 rounded-lg border p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                step.done
+                  ? "border-border bg-secondary/40"
+                  : "border-primary/30 hover:border-primary hover:bg-primary/5",
+              )}
+            >
+              <span
+                className={cn(
+                  "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold",
+                  step.done
+                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    : "bg-primary text-primary-foreground",
+                )}
+                aria-hidden="true"
+              >
+                {step.done ? <CheckCircle2 className="h-4 w-4" /> : index + 1}
+              </span>
+              <span className="min-w-0">
+                <span
+                  className={cn(
+                    "block text-sm font-semibold",
+                    step.done && "text-muted-foreground line-through",
+                  )}
+                >
+                  {step.title}
+                  <span className="sr-only">{step.done ? " (done)" : " (to do)"}</span>
+                </span>
+                <span className="block text-xs text-muted-foreground">{step.text}</span>
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
 import { formatDateTime, relativeTime } from "./hooks";
 
 function Panel({
@@ -109,6 +178,35 @@ export function CandidateHome({ data }: { data: CandidateDashboard }) {
   const s = data.stats;
   return (
     <div className="space-y-6">
+      <GettingStarted
+        title="Get started"
+        steps={[
+          {
+            done: data.resume_count > 0,
+            title: "Add your resume",
+            text: "Upload one or build it in the Resume Builder.",
+            to: "/my-resumes",
+          },
+          {
+            done: data.profile_completion >= 70,
+            title: "Complete your profile",
+            text: `Now ${data.profile_completion}% complete. Recruiters see it.`,
+            to: "/profile",
+          },
+          {
+            done: Boolean(data.job_status),
+            title: "Set your job status",
+            text: "Tell recruiters if you are open to work.",
+            to: "/profile",
+          },
+          {
+            done: Boolean(data.has_applied),
+            title: "Apply to a job",
+            text: "Then follow it under My Progress.",
+            to: "/browse-jobs",
+          },
+        ]}
+      />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <StatCard
           label="Jobs applied for"
@@ -130,7 +228,10 @@ export function CandidateHome({ data }: { data: CandidateDashboard }) {
           icon={Star}
           tone="success"
           to="/my-applications"
-          search={{ status: "shortlisted,interview,offered,hired" }}
+          search={{
+            status:
+              "shortlisted,email_sent,interview_scheduled,interviewed,assessment_pending,selected,offer_sent,offer_accepted,hired",
+          }}
         />
         <StatCard
           label="Rejected"
@@ -146,7 +247,7 @@ export function CandidateHome({ data }: { data: CandidateDashboard }) {
           icon={CalendarClock}
           tone="warning"
           to="/my-applications"
-          search={{ status: "interview" }}
+          search={{ status: "interview_scheduled" }}
         />
         <StatCard
           label="Job opportunities"
@@ -183,8 +284,11 @@ export function CandidateHome({ data }: { data: CandidateDashboard }) {
                       {job.location ? ` · ${job.location}` : ""}
                     </p>
                     <p className="mt-2 text-xs font-medium text-primary">
-                      Match {Math.round(job.score)}
-                      {job.eligible ? " · You meet the requirements" : ""}
+                      {data.resume_count === 0 && data.profile_completion < 30
+                        ? "Add a resume to see your match"
+                        : `Match ${Math.round(job.score)}/100${
+                            job.eligible ? " · You meet the requirements" : ""
+                          }`}
                     </p>
                   </Link>
                 </li>
@@ -277,8 +381,8 @@ export function RecruiterHome({ data }: { data: RecruiterDashboard }) {
     return (
       <EmptyState
         icon={<Hourglass className="h-5 w-5" />}
-        title="Waiting for administrator approval"
-        message="Your recruiter account has been created. An administrator needs to approve it before you can post jobs and search candidates. You will get a notification when that happens."
+        title="Waiting for approval"
+        message="Your recruiter account has been created. A colleague already in your company's workspace (or an administrator) needs to approve you before you can see its jobs and candidates. You will get a notification when that happens."
         action={
           <Button asChild variant="outline">
             <Link to="/resume-builder" search={{ resume: undefined }}>
@@ -292,6 +396,38 @@ export function RecruiterHome({ data }: { data: RecruiterDashboard }) {
   const s = data.stats;
   return (
     <div className="space-y-6">
+      <GettingStarted
+        title={data.organization ? `Get started with ${data.organization}` : "Get started"}
+        steps={[
+          {
+            done: s.active_posts + s.closed_posts > 0,
+            title: "Post your first job",
+            text: "Candidates apply and are ranked for you.",
+            to: "/post-job",
+            search: {},
+          },
+          {
+            done: s.applications > 0,
+            title: "Find candidates",
+            text: "Browse and rank registered candidates for a job.",
+            to: "/browse-candidates",
+          },
+          {
+            done: Boolean(data.has_messages),
+            title: "Email a candidate",
+            text: "Open someone in Candidate Tracking and send an email.",
+            to: "/candidate-tracking",
+          },
+          {
+            done: (data.team_size ?? 1) > 1,
+            title: "Invite your colleagues",
+            text: data.organization_domain
+              ? `Anyone who registers with an @${data.organization_domain} email joins you.`
+              : "Colleagues join by registering with your company email domain.",
+            to: "/organization",
+          },
+        ]}
+      />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Candidates available"
@@ -359,6 +495,11 @@ export function RecruiterHome({ data }: { data: RecruiterDashboard }) {
         <Button asChild>
           <Link to="/post-job" search={{ id: undefined }}>
             <SquarePlus /> Post a job
+          </Link>
+        </Button>
+        <Button asChild variant="outline">
+          <Link to="/candidate-tracking">
+            <ListChecks /> Candidate tracking
           </Link>
         </Button>
         <Button asChild variant="outline">
@@ -482,7 +623,10 @@ export function AdminHome({ data }: { data: AdminDashboard }) {
           icon={Star}
           tone="success"
           to="/admin-applications"
-          search={{ status: "shortlisted,interview,offered,hired" }}
+          search={{
+            status:
+              "shortlisted,email_sent,interview_scheduled,interviewed,assessment_pending,selected,offer_sent,offer_accepted,hired",
+          }}
         />
         <StatCard
           label="Successful placements"

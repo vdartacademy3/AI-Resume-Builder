@@ -32,6 +32,14 @@ export interface AuthResponse {
   role: UserRole;
   /** False for recruiters still waiting for administrator approval. */
   approved?: boolean;
+  /** Recruiters: the company workspace of their email domain. */
+  organization?: Organization | null;
+}
+
+export interface Organization {
+  id: number;
+  name: string;
+  domain: string;
 }
 
 export interface ResumeStrengthResult {

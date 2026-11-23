@@ -7,6 +7,10 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from django.contrib.auth import get_user_model
+
+from accounts.models import Profile
+from accounts.orgs import org_of, organization_payload
 from accounts.permissions import IsCandidate
 from accounts.roles import is_pending_recruiter
 from recruiting.models import CandidateResume
@@ -19,11 +23,13 @@ from recruiting.services.ingest import (
 )
 from recruiting.views.common import create_builder_resume, resume_file_response
 
-from ..models import Application, CandidateProfile, Notification
+from ..models import Application, CandidateProfile, JobPost, Notification
 from ..serializers import CandidateProfileSerializer, NotificationSerializer
 from ..services import stats
-from ..services.platform import get_setting, log_activity
+from ..services.platform import get_setting, log_activity, notify
 from .common import Page, error, is_recruiter, not_found
+
+User = get_user_model()
 
 CANDIDATE = [permissions.IsAuthenticated, IsCandidate]
 
@@ -80,6 +86,7 @@ class ProfileView(APIView):
         data["missing"] = [
             label
             for field, label in (
+                ("job_status", "job status"),
                 ("full_name", "full name"),
                 ("headline", "headline"),
                 ("phone", "phone number"),
@@ -227,3 +234,116 @@ class NotificationDetailView(APIView):
         if not deleted:
             return not_found("That notification")
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class OrganizationView(APIView):
+    """GET: the recruiter's organisation and colleagues. PATCH ``name``: rename the workspace."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def _organization(self, request):
+        if not is_recruiter(request.user) or request.user.is_staff:
+            return None
+        return org_of(request.user)
+
+    def get(self, request):
+        organization = self._organization(request)
+        if organization is None:
+            return error("Organisation workspaces are for recruiters.", status.HTTP_403_FORBIDDEN)
+        members = (
+            User.objects.filter(profile__organization=organization, is_active=True)
+            .select_related("profile")
+            .annotate(job_count=Count("job_posts", distinct=True))
+            .order_by("date_joined")
+        )
+        jobs = JobPost.objects.filter(organization=organization)
+        applications = Application.objects.filter(job__organization=organization)
+        return Response(
+            {
+                "organization": organization_payload(organization),
+                "members": [
+                    {
+                        "id": member.id,
+                        "username": member.username,
+                        "email": member.email,
+                        "approved": member.profile.approved,
+                        "job_count": member.job_count,
+                        "date_joined": member.date_joined,
+                        "is_me": member.pk == request.user.pk,
+                    }
+                    for member in members
+                ],
+                "stats": {
+                    "jobs": jobs.count(),
+                    "open_jobs": jobs.filter(status=JobPost.Status.OPEN).count(),
+                    "applications": applications.count(),
+                    "pool": CandidateResume.objects.filter(organization=organization).count(),
+                },
+            }
+        )
+
+    def patch(self, request):
+        organization = self._organization(request)
+        if organization is None:
+            return error("Organisation workspaces are for recruiters.", status.HTTP_403_FORBIDDEN)
+        name = str(request.data.get("name") or "").strip()
+        if not 2 <= len(name) <= 150:
+            return error("Enter a name between 2 and 150 characters.")
+        organization.name = name
+        organization.save(update_fields=["name"])
+        log_activity(request.user, "organization.rename", f"Renamed the workspace to {name}")
+        return self.get(request)
+
+
+class OrganizationMemberView(APIView):
+    """POST ``{"approve": true|false}``: a recruiter approves or declines a colleague who asked to
+    join the organisation. Declined people become candidate accounts."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk):
+        if not is_recruiter(request.user) or request.user.is_staff:
+            return error("Organisation workspaces are for recruiters.", status.HTTP_403_FORBIDDEN)
+        organization = org_of(request.user)
+        member = (
+            Profile.objects.select_related("user")
+            .filter(user_id=pk, organization=organization, role=Profile.Role.RECRUITER)
+            .exclude(user=request.user)
+            .first()
+        )
+        if member is None:
+            return not_found("That colleague")
+        approve = request.data.get("approve")
+        if not isinstance(approve, bool):
+            return error("Send approve as true or false.")
+        if approve:
+            member.approved = True
+            member.save(update_fields=["approved", "updated_at"])
+            notify(
+                member.user,
+                f"You joined {organization.name}",
+                f"{request.user.username} approved you. You can now use the recruiter portal.",
+                "/dashboard",
+                email=True,
+            )
+            action = "approved"
+        else:
+            member.role = Profile.Role.CANDIDATE
+            member.organization = None
+            member.approved = True
+            member.save(update_fields=["role", "organization", "approved", "updated_at"])
+            notify(
+                member.user,
+                f"Your request to join {organization.name} was declined",
+                "Your account is now a candidate account. Contact your company if this is a "
+                "mistake.",
+                "/dashboard",
+                email=True,
+            )
+            action = "declined"
+        log_activity(
+            request.user,
+            f"organization.member_{action}",
+            f"{action.title()} {member.user.username} for {organization.name}",
+        )
+        return OrganizationView().get(request)

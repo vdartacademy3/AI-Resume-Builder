@@ -18,7 +18,7 @@ export const Route = createFileRoute("/settings")({
   ),
 });
 
-const ROLE_LABEL = { candidate: "Job seeker", recruiter: "Recruiter", admin: "Administrator" };
+const ROLE_LABEL = { candidate: "Candidate", recruiter: "Recruiter", admin: "Administrator" };
 
 function SettingsPage() {
   const auth = useAuth();

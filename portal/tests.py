@@ -48,8 +48,9 @@ JOB = {
 }
 
 
-def make_user(username, role="candidate", staff=False, approved=True):
-    user = User.objects.create_user(username, f"{username}@example.com", PASSWORD, is_staff=staff)
+def make_user(username, role="candidate", staff=False, approved=True, email=None):
+    email = email or f"{username}@example.com"
+    user = User.objects.create_user(username, email, PASSWORD, is_staff=staff)
     profile = get_profile(user)
     profile.role = role
     profile.approved = approved
@@ -65,9 +66,14 @@ def client_for(user):
 
 class PortalTestCase(TestCase):
     def setUp(self):
+        # Deterministic regardless of the deployment .env (e.g. RECRUITER_EMAIL_DOMAINS).
+        overrides = override_settings(RECRUITER_EMAIL_DOMAINS=set())
+        overrides.enable()
+        self.addCleanup(overrides.disable)
         self.candidate = make_user("cand")
         self.recruiter = make_user("rec", "recruiter")
-        self.other_recruiter = make_user("rec2", "recruiter")
+        # A recruiter of another company: must never see this company's data.
+        self.other_recruiter = make_user("rec2", "recruiter", email="rec2@othercorp.com")
         self.admin = make_user("boss", staff=True)
         self.cand = client_for(self.candidate)
         self.rec = client_for(self.recruiter)
@@ -143,9 +149,10 @@ class WorkflowTests(PortalTestCase):
         )
         self.assertEqual(interview.status_code, 201, interview.data)
         mine = self.cand.get("/api/portal/applications/").data["results"][0]
-        self.assertEqual(mine["status"], "interview")
+        self.assertEqual(mine["status"], "interview_scheduled")
         self.assertEqual(
-            [h["status"] for h in mine["history"]], ["applied", "shortlisted", "interview"]
+            [h["status"] for h in mine["history"]],
+            ["applied", "shortlisted", "interview_scheduled"],
         )
         self.assertEqual(len(mine["interviews"]), 1)
 
@@ -549,7 +556,10 @@ class ExternalSearchTests(PortalTestCase):
         self.assertEqual([r["name"] for r in only_open.data["results"]], ["Octo Cat"])
 
         listed = self.rec.get("/api/portal/external/providers/").data["providers"]
-        self.assertEqual([(p["key"], p["configured"]) for p in listed], [("github", True)])
+        status = {p["key"]: p["configured"] for p in listed}
+        self.assertTrue(status["github"])  # works without a token
+        self.assertTrue(status["stackoverflow"])  # keyless
+        self.assertFalse(status["gitlab"])  # needs GITLAB_TOKEN
 
     def test_external_search_can_be_disabled_and_needs_filters(self):
         self.assertEqual(
@@ -579,6 +589,236 @@ class ExternalSearchTests(PortalTestCase):
         self.assertIn('location:"Chennai"', query)
         self.assertIn("created:<", query)  # experience approximated by account age
         self.assertIn("Tableau", query)  # non-language skills become keywords
+
+
+@override_settings(RECRUITER_EMAIL_DOMAINS=set())
+class GitLabProviderTests(PortalTestCase):
+    """GitLab developer search (needs a token; skills come from project languages)."""
+
+    @staticmethod
+    def _api(url, params=None, headers=None, timeout=None):
+        if url.endswith("/v4/users"):  # user search
+            return _response(200, [{"id": 1, "username": "jn", "name": "Jai Navarro"}])
+        if url.endswith("/users/1"):
+            return _response(
+                200,
+                {
+                    "id": 1,
+                    "username": "jn",
+                    "name": "Jai Navarro",
+                    "bio": "Backend engineer",
+                    "location": "Chennai",
+                    "organization": "Acme",
+                    "job_title": "Engineer",
+                    "web_url": "https://gitlab.com/jn",
+                    "avatar_url": "https://img/jn",
+                    "public_email": "jn@example.com",
+                    "website_url": "jn.dev",
+                },
+            )
+        if url.endswith("/users/1/projects"):
+            return _response(200, [{"id": 10, "name": "svc", "topics": ["backend"]}])
+        if url.endswith("/projects/10/languages"):
+            return _response(200, {"Python": 80.0, "Shell": 20.0})
+        return _response(404, {})
+
+    @override_settings(GITLAB_TOKEN="glpat-test")
+    def test_gitlab_returns_real_profiles_with_skills(self):
+        with patch("portal.services.external.requests.get", side_effect=self._api):
+            response = self.rec.post(
+                "/api/portal/external/search/",
+                {"provider": "gitlab", "title": "backend", "skills": ["Python"]},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        candidate = response.data["results"][0]
+        self.assertEqual(candidate["name"], "Jai Navarro")
+        self.assertEqual(candidate["location"], "Chennai")
+        self.assertIn("Python", candidate["skills"])
+        self.assertEqual(candidate["links"]["gitlab"], "https://gitlab.com/jn")
+        self.assertEqual(candidate["provider_name"], "GitLab")
+
+    def test_gitlab_without_a_token_is_not_configured(self):
+        response = self.rec.post(
+            "/api/portal/external/search/", {"provider": "gitlab", "title": "dev"}, format="json"
+        )
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("GITLAB_TOKEN", response.data["error"])
+
+
+@override_settings(RECRUITER_EMAIL_DOMAINS=set())
+class StackOverflowProviderTests(PortalTestCase):
+    """Stack Overflow search: a skill finds its top answerers; skills are their strongest tags."""
+
+    @staticmethod
+    def _api(url, params=None, headers=None, timeout=None):
+        if "/top-answerers/" in url:
+            return _response(
+                200,
+                {
+                    "items": [
+                        {
+                            "user": {
+                                "user_id": 5,
+                                "display_name": "Dev One",
+                                "reputation": 12345,
+                                "location": "Bengaluru",
+                                "link": "https://stackoverflow.com/users/5",
+                                "profile_image": "https://img/5",
+                            }
+                        }
+                    ],
+                    "has_more": True,
+                },
+            )
+        if "/top-tags" in url:
+            return _response(
+                200,
+                {
+                    "items": [
+                        {"user_id": 5, "tag_name": "python"},
+                        {"user_id": 5, "tag_name": "django"},
+                    ]
+                },
+            )
+        return _response(404, {})
+
+    def test_skill_search_finds_top_answerers(self):
+        with patch("portal.services.external.requests.get", side_effect=self._api):
+            response = self.rec.post(
+                "/api/portal/external/search/",
+                {"provider": "stackoverflow", "skills": ["Python"]},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        candidate = response.data["results"][0]
+        self.assertEqual(candidate["name"], "Dev One")
+        self.assertEqual(candidate["location"], "Bengaluru")
+        self.assertEqual(candidate["skills"][:2], ["python", "django"])
+        self.assertEqual(candidate["profile_url"], "https://stackoverflow.com/users/5")
+        self.assertEqual(response.data["next_page"], "2")  # has_more
+
+    def test_stackoverflow_is_keyless_and_listed(self):
+        listed = {
+            p["key"]: p for p in self.rec.get("/api/portal/external/providers/").data["providers"]
+        }
+        self.assertTrue(listed["stackoverflow"]["configured"])  # no key needed
+        self.assertFalse(listed["stackoverflow"]["requires_key"])
+
+
+@override_settings(RECRUITER_EMAIL_DOMAINS=set())
+class OrcidProviderTests(PortalTestCase):
+    """ORCID covers every field (civil, mechanical, science), not just software. Keyless."""
+
+    @staticmethod
+    def _api(url, params=None, headers=None, timeout=None):
+        return _response(
+            200,
+            {
+                "num-found": 24169,
+                "expanded-result": [
+                    {
+                        "orcid-id": "0000-0002-6612-1863",
+                        "given-names": "Malay Kumar",
+                        "family-names": "Deb, C.Eng",
+                        "credit-name": None,
+                        "email": ["mk.deb@example.org"],
+                        "institution-name": ["A B Consultants", "IIT Delhi"],
+                    }
+                ],
+            },
+        )
+
+    def test_orcid_finds_non_software_professionals(self):
+        with patch("portal.services.external.requests.get", side_effect=self._api) as get:
+            response = self.rec.post(
+                "/api/portal/external/search/",
+                {"provider": "orcid", "title": "civil engineer", "location": "India"},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        candidate = response.data["results"][0]
+        self.assertEqual(candidate["name"], "Malay Kumar Deb")  # credentials stripped from surname
+        self.assertEqual(candidate["email"], "mk.deb@example.org")
+        self.assertEqual(candidate["education"], ["A B Consultants", "IIT Delhi"])
+        self.assertEqual(candidate["profile_url"], "https://orcid.org/0000-0002-6612-1863")
+        self.assertEqual(response.data["total"], 24169)
+        # The query requires both the role and the location (ORCID AND syntax).
+        sent = get.call_args.kwargs["params"]["q"]
+        self.assertIn("(civil engineer)", sent)
+        self.assertIn("(India)", sent)
+
+    def test_orcid_is_keyless_and_listed(self):
+        listed = {
+            p["key"]: p for p in self.rec.get("/api/portal/external/providers/").data["providers"]
+        }
+        self.assertIn("orcid", listed)
+        self.assertTrue(listed["orcid"]["configured"])
+        self.assertFalse(listed["orcid"]["requires_key"])
+
+
+@override_settings(RECRUITER_EMAIL_DOMAINS=set(), EXTERNAL_STACKOVERFLOW_ENABLED=False)
+class MergedExternalSearchTests(PortalTestCase):
+    """One search hits every enabled source and merges the results (like the job-board search)."""
+
+    @staticmethod
+    def _api(url, params=None, headers=None, timeout=None):
+        if "/search/users" in url:
+            return _response(200, {"total_count": 1, "items": [{"login": "octo"}]})
+        if url.endswith("/repos"):
+            return _response(200, [{"language": "Python", "topics": [], "fork": False}])
+        if "api.github.com/users/" in url:
+            return _response(
+                200, {"id": 1, "login": "octo", "name": "Octo Cat", "location": "Pune"}
+            )
+        if "expanded-search" in url:
+            return _response(
+                200,
+                {
+                    "num-found": 5,
+                    "expanded-result": [
+                        {
+                            "orcid-id": "0000-0002-6612-1863",
+                            "given-names": "Mala",
+                            "family-names": "Deb",
+                            "institution-name": ["IIT Delhi"],
+                        }
+                    ],
+                },
+            )
+        return _response(404, {})
+
+    def test_one_search_merges_all_enabled_sources(self):
+        with patch("portal.services.external.requests.get", side_effect=self._api):
+            response = self.rec.post(
+                "/api/portal/external/search/",
+                {"title": "civil engineer", "location": "India"},  # no provider = all sources
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        providers = {c["provider"] for c in response.data["results"]}
+        self.assertEqual(providers, {"github", "orcid"})  # merged from both
+        sources = {s["key"]: s for s in response.data["sources"]}
+        self.assertTrue(sources["github"]["ok"])
+        self.assertTrue(sources["orcid"]["ok"])
+        self.assertTrue(sources["stackoverflow"]["skipped"])  # turned off here
+        self.assertTrue(sources["gitlab"]["skipped"])  # no token
+        # One search logged a row per source that ran, for the admin stats.
+        self.assertEqual(
+            ExternalSearchLog.objects.filter(user=self.recruiter, success=True).count(), 2
+        )
+
+    def test_all_sources_down_reports_one_error(self):
+        def down(url, params=None, headers=None, timeout=None):
+            import requests as req
+
+            raise req.ConnectionError()
+
+        with patch("portal.services.external.requests.get", side_effect=down):
+            response = self.rec.post(
+                "/api/portal/external/search/", {"title": "engineer"}, format="json"
+            )
+        self.assertEqual(response.status_code, 502)
 
 
 class ApplicationModelTests(TestCase):

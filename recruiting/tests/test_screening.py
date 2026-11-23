@@ -196,9 +196,15 @@ class AnalyticsFilterOptionTests(RecruitingTestCase):
         self.client.force_authenticate(self.recruiter)
 
     def test_filter_options_are_unique_despite_default_ordering(self):
+        from accounts.orgs import org_of
+
         for index in range(3):
             CandidateResume.objects.create(
-                name=f"Person {index}", qualification="BTech", source="LinkedIn", skills=["Python"]
+                name=f"Person {index}",
+                qualification="BTech",
+                source="LinkedIn",
+                skills=["Python"],
+                organization=org_of(self.recruiter),
             )
         filters = self.client.get("/api/recruiting/analytics/").data["filters"]
         self.assertEqual(filters["qualifications"], ["BTech"])

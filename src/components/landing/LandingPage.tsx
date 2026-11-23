@@ -2,21 +2,23 @@ import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
   BarChart3,
+  Building2,
   BriefcaseBusiness,
-  CalendarClock,
   Check,
   ChevronDown,
-  ClipboardList,
   Gauge,
-  Globe,
   LayoutTemplate,
+  ListChecks,
+  LogIn,
+  Mail,
+  MailCheck,
   Search,
   ShieldCheck,
   Sparkles,
   SquarePlus,
   Trophy,
+  UserPlus,
   UserRound,
-  Users,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -35,7 +37,12 @@ type Audience = "seeker" | "recruiter";
 const POP = ["#0040c1", "#2563eb", "#0ea5e9", "#1e3a8a"];
 
 const HERO_WORDS = ["ready to send.", "ATS-friendly.", "interview-ready.", "uniquely yours."];
-const RECRUIT_WORDS = ["with reasons.", "in minutes.", "without guesswork.", "all in one place."];
+const RECRUIT_WORDS = [
+  "with your whole team.",
+  "for every kind of role.",
+  "without losing a reply.",
+  "from first email to offer.",
+];
 
 function Section({
   id,
@@ -80,10 +87,10 @@ function Bullets({ items }: { items: readonly string[] }) {
 }
 
 const STATS = [
-  [3, "Portals", "Candidate, recruiter and admin"],
+  [13, "Recruitment stages", "Applied to hired, visible to both sides"],
+  [6, "Email templates", "Invitations, scheduling, offers and more"],
   [20, "Resume templates", "10 layouts, each in sans and serif"],
-  [2, "Candidate sources", "Internal database and external APIs"],
-  [8, "Application stages", "From applied to hired, all tracked"],
+  [5, "Live job boards", "Merged into one listing for candidates"],
 ] as const;
 
 const SEEKER_FEATURES = [
@@ -93,9 +100,14 @@ const SEEKER_FEATURES = [
     text: "Search jobs published by recruiters by title, company, location, salary, experience or skill, then apply in one step.",
   },
   {
-    icon: ClipboardList,
-    title: "Track every application",
-    text: "See each status change, from under review to shortlisted, interview and offer, plus interview times and links.",
+    icon: ListChecks,
+    title: "Track your recruitment progress",
+    text: "A live timeline for every application: shortlisted, email sent, interview scheduled, offer sent and hired, with dates.",
+  },
+  {
+    icon: Mail,
+    title: "Talk to recruiters",
+    text: "Read recruiters' emails and interview details in one place and reply without leaving AI Resume Hub.",
   },
   {
     icon: Gauge,
@@ -112,82 +124,93 @@ const SEEKER_FEATURES = [
     title: "Resume Builder",
     text: "A guided editor with 20 templates and PDF, Word, JSON or text downloads. Import a PDF, DOCX or scan to start.",
   },
-  {
-    icon: Sparkles,
-    title: "AI writing help",
-    text: "Draft a summary, rewrite a bullet or write a cover letter. Suggestions are always optional.",
-  },
 ] as const;
 
 const RECRUITER_FEATURES = [
   {
-    icon: SquarePlus,
-    title: "Post and manage jobs",
-    text: "Publish posts with salary, experience, skills and eligibility. Save drafts, edit, close or reopen them any time.",
+    icon: Building2,
+    title: "Your organisation's workspace",
+    text: "Everyone with your company email shares one private portal: jobs, candidates, shortlists, emails and progress.",
   },
   {
     icon: Trophy,
-    title: "Applicants ranked with reasons",
-    text: "Every applicant gets an explainable match score and an eligibility check against your criteria.",
+    title: "Evaluate any kind of candidate",
+    text: "Rank candidates against the job for developers, HR, sales, marketing, finance and more, with reasons and an AI assessment.",
   },
   {
-    icon: CalendarClock,
-    title: "Decisions and interviews",
-    text: "Shortlist, reject, make offers and schedule interviews. Candidates are notified of every change.",
+    icon: MailCheck,
+    title: "Email inside the platform",
+    text: "Send interview invitations, offers and follow-ups from templates. Replies are analysed and suggest the next stage.",
   },
   {
-    icon: Users,
-    title: "Internal candidate search",
-    text: "Search every resume on the platform by skills, experience, education and location, with the original file.",
+    icon: ListChecks,
+    title: "Candidate tracking",
+    text: "Thirteen stages from applied to hired, with dates, history and notes. Candidates see the same progress.",
   },
   {
-    icon: Globe,
-    title: "External candidate search",
-    text: "Find real candidates outside the platform through authorised APIs, each clearly labelled with its source.",
+    icon: SquarePlus,
+    title: "Jobs, interviews and pipeline",
+    text: "Post jobs, schedule interviews without double bookings and move candidates on a drag-and-drop board.",
   },
   {
     icon: BarChart3,
     title: "Screening and analytics",
-    text: "Bulk-rank the talent pool against a job, export shortlists to Excel, email candidates and follow the charts.",
+    text: "Bulk-rank the talent pool against a job description, export shortlists to Excel and follow the charts.",
   },
 ] as const;
 
-const PORTALS = [
+/** The two ways into the platform, each with its own register and log-in buttons. */
+const ENTRY = [
   {
-    icon: UserRound,
-    title: "Candidate Portal",
-    text: "For job seekers.",
-    items: [
-      "Dashboard with applications, interviews and open jobs",
-      "Browse Jobs and apply with a chosen resume",
-      "My Applications with full status history",
-      "Profile, several resumes and the Resume Builder",
-    ],
-    who: "Sign up as a job seeker",
-  },
-  {
+    audience: "recruiter" as const,
     icon: BriefcaseBusiness,
-    title: "Recruiter Portal",
-    text: "For hiring teams.",
+    title: "For recruiters",
+    text: "A private recruiting workspace for your organisation.",
     items: [
-      "Post, edit, close and delete job posts",
-      "Applications ranked by explainable match",
-      "Internal and external candidate search",
-      "Shortlists, interviews and analytics",
+      "Register with your official company email (for example name@vdart.com)",
+      "Discover candidates on the platform and on GitHub",
+      "Evaluate resumes with AI for technical and non-technical roles",
+      "Email candidates and let AI read their replies",
+      "Track every candidate from application to hire",
     ],
-    who: "Sign up as a recruiter",
+    register: "Register as a recruiter",
   },
   {
-    icon: ShieldCheck,
-    title: "Admin Portal",
-    text: "For the people who run the platform.",
+    audience: "candidate" as const,
+    icon: UserRound,
+    title: "For candidates",
+    text: "Everything you need to get hired, in one account.",
     items: [
-      "Approve, activate or remove any account",
-      "Moderate job posts and reports",
-      "API integrations and usage monitoring",
-      "Platform analytics, activity logs and settings",
+      "Create a profile and upload or build your resume",
+      "Discover jobs from recruiters and live job boards",
+      "See your match and apply in one step",
+      "Follow your application progress on a live timeline",
+      "Read and answer recruiter messages",
     ],
-    who: "For platform administrators",
+    register: "Create a candidate account",
+  },
+] as const;
+
+const HIGHLIGHTS = [
+  {
+    icon: Building2,
+    title: "Organisation workspaces",
+    text: "Recruiters join their company's portal through their work email domain. Colleagues share candidates and hiring progress; other organisations never see them.",
+  },
+  {
+    icon: Sparkles,
+    title: "AI resume analysis for every role",
+    text: "Resumes are parsed for skills, education, certifications and experience, then matched to the job description, whether it is for a developer or a finance associate. GitHub is extra evidence for technical roles.",
+  },
+  {
+    icon: MailCheck,
+    title: "Integrated email with AI reply analysis",
+    text: "Every message is kept on the candidate's profile. Replies are read for interest, interview confirmations, new dates and offer decisions, and the suggested update waits for a recruiter's approval.",
+  },
+  {
+    icon: ListChecks,
+    title: "Candidate recruitment tracking",
+    text: "One shared journey per application, with dates and history. Recruiters update it; candidates follow it read-only, so both always see the same thing.",
   },
 ] as const;
 
@@ -204,15 +227,15 @@ const SEEKER_STEPS = [
   ],
   [
     "Track your progress",
-    "Follow every application, get notified of decisions and see interview details.",
-    ["Full status history", "Withdraw while a decision is pending"],
+    "Follow every application on a live timeline, read recruiter emails and reply in one place.",
+    ["Dated history of every stage", "Interview details and calendar invites"],
   ],
 ] as const;
 
 const PRIVACY = [
   [
     "Each portal sees only its own data",
-    "Candidates see their own applications, recruiters only applicants to their own posts, and every rule is enforced on the server.",
+    "Candidates see their own applications; recruiters see only their own organisation's jobs, candidates and emails. Every rule is enforced on the server.",
   ],
   [
     "You control your contact details",
@@ -224,7 +247,7 @@ const PRIVACY = [
   ],
   [
     "Honest about limits",
-    "Scores are explained guidance, not hiring decisions. AI suggestions never change anything without you.",
+    "Scores are explained guidance, not hiring decisions. AI reads replies and suggests updates, but only a recruiter can change a candidate's stage.",
   ],
 ] as const;
 
@@ -235,11 +258,11 @@ const FAQS = [
   ],
   [
     "How do I apply for a job?",
-    "Sign up as a job seeker, upload a resume or build one, then open Browse Jobs, pick a job and press Apply. Track it under My Applications.",
+    "Sign up as a candidate, upload a resume or build one, then open Browse Jobs, pick a job and press Apply. Follow it under My Progress.",
   ],
   [
     "How do I get a recruiter account?",
-    "Choose Recruiter when you create your account. If the site requires approval, an administrator approves you and you are notified.",
+    "Choose Recruiter and register with your official company email. You join your organisation's workspace automatically; personal addresses such as Gmail are not accepted. If the site requires approval, an administrator approves you first.",
   ],
   [
     "How is a match score calculated?",
@@ -247,7 +270,11 @@ const FAQS = [
   ],
   [
     "Where do external candidates come from?",
-    "From GitHub's public developer profiles, searched live when a recruiter asks. Each result shows its source and nothing is invented.",
+    "Mainly from candidates registered on AI Resume Hub, for every kind of role. For technical roles recruiters can also search GitHub's public developer profiles, live and clearly labelled.",
+  ],
+  [
+    "How do recruiters and candidates communicate?",
+    "Recruiters email shortlisted candidates from the platform. Candidates read the message in their portal (and by email when it is set up) and can reply there. The whole conversation stays on the candidate's profile.",
   ],
   [
     "Can recruiters see my phone number and email?",
@@ -262,6 +289,63 @@ const FAQS = [
     "Yes, with built-in OCR for the first pages. A clear scan works best; very blurry ones fail with a message asking for a clearer file.",
   ],
 ] as const;
+
+/** A static example of what a recruiter sees for one candidate (illustration only). */
+function TrackingPreview() {
+  const steps = ["Applied", "Shortlisted", "Email sent", "Interview", "Selected", "Offer", "Hired"];
+  const reached = 3;
+  return (
+    <figure className="toon overflow-hidden" aria-label="Example: tracking a candidate">
+      <div className="border-b border-border bg-card px-5 py-4">
+        <p className="text-xs font-semibold uppercase tracking-widest text-primary">
+          Candidate tracking · example
+        </p>
+        <p className="mt-1 font-semibold">Priya S. · Marketing Executive</p>
+        <div className="mt-3 flex gap-1" aria-hidden="true">
+          {steps.map((step, index) => (
+            <span
+              key={step}
+              className={cn(
+                "h-1.5 flex-1 rounded-full",
+                index <= reached ? "bg-primary" : "bg-muted",
+              )}
+            />
+          ))}
+        </div>
+        <p className="mt-1.5 text-xs text-muted-foreground">
+          Step 4 of 7 shown · Interview scheduled · next: interviewed
+        </p>
+      </div>
+      <div className="space-y-3 p-5 text-sm">
+        <div className="ml-auto max-w-[85%] rounded-xl border border-primary/20 bg-primary/5 p-3">
+          <p className="text-xs text-muted-foreground">You · Interview invitation</p>
+          <p className="mt-1">Could you join a 30-minute call on Monday at 10am?</p>
+        </div>
+        <div className="max-w-[85%] rounded-xl border border-border bg-card p-3">
+          <p className="text-xs text-muted-foreground">Candidate · reply</p>
+          <p className="mt-1">Thank you! I confirm Monday at 10am. See you then.</p>
+          <div className="mt-2 rounded-lg bg-secondary/60 p-2 text-xs">
+            <p className="flex items-center gap-1 font-semibold">
+              <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden="true" /> AI analysis
+            </p>
+            <p className="mt-0.5">Interested · Interview confirmed</p>
+            <p className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Suggested stage: <strong>Interview scheduled</strong>
+              </span>
+              <span className="rounded-md bg-primary px-2 py-0.5 font-semibold text-primary-foreground">
+                Apply
+              </span>
+            </p>
+          </div>
+        </div>
+      </div>
+      <figcaption className="border-t border-border px-5 py-3 text-xs text-muted-foreground">
+        Illustration. Stage changes from replies always wait for a recruiter.
+      </figcaption>
+    </figure>
+  );
+}
 
 function Faq() {
   const [open, setOpen] = useState<number | null>(0);
@@ -320,8 +404,8 @@ export function LandingPage({ isStaff }: { isStaff: boolean }) {
             >
               {(
                 [
-                  ["seeker", "I'm job hunting"],
-                  ["recruiter", "I'm hiring"],
+                  ["seeker", "For candidates"],
+                  ["recruiter", "For recruiters"],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -344,7 +428,7 @@ export function LandingPage({ isStaff }: { isStaff: boolean }) {
             <h1 className="fade-up min-h-[2.5em] font-display text-5xl font-extrabold leading-[1.1] tracking-tight sm:text-6xl">
               {recruiter ? (
                 <>
-                  Hire smarter, <RotatingWords key="r" words={RECRUIT_WORDS} />
+                  Recruit <RotatingWords key="r" words={RECRUIT_WORDS} />
                 </>
               ) : (
                 <>
@@ -357,8 +441,8 @@ export function LandingPage({ isStaff }: { isStaff: boolean }) {
               style={{ animationDelay: "100ms" }}
             >
               {recruiter
-                ? "Post jobs, rank every applicant with a score you can explain, search candidates inside and outside the platform, and schedule interviews."
-                : "Build a resume, find jobs posted by recruiters, apply in one step and follow every application from review to offer."}
+                ? "Your organisation's own recruiting workspace: discover and evaluate candidates for any role with AI, email them from the platform and track every hire."
+                : "Build a resume, discover jobs, apply in one step and follow your application on a live timeline, with recruiter messages in one place."}
             </p>
             <div className="fade-up mt-8 flex flex-wrap gap-4" style={{ animationDelay: "200ms" }}>
               <Button
@@ -366,8 +450,8 @@ export function LandingPage({ isStaff }: { isStaff: boolean }) {
                 size="lg"
                 className="hero-cta group h-12 px-8 text-base hover:bg-white"
               >
-                <Link to="/signup">
-                  {recruiter ? "Start screening" : "Create my resume"}
+                <Link to="/signup" search={{ role: recruiter ? "recruiter" : "candidate" }}>
+                  {recruiter ? "Register with your work email" : "Create a candidate account"}
                   <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
                 </Link>
               </Button>
@@ -384,11 +468,14 @@ export function LandingPage({ isStaff }: { isStaff: boolean }) {
               className="fade-up mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-white/80"
               style={{ animationDelay: "260ms" }}
             >
-              {[
-                "Free to start",
-                "PDF, DOCX and scanned files",
-                "AI can run on your own machine",
-              ].map((item) => (
+              {(recruiter
+                ? [
+                    "One private workspace per company",
+                    "Technical and non-technical roles",
+                    "AI suggests, you decide",
+                  ]
+                : ["Free to start", "PDF, DOCX and scanned files", "Live progress tracking"]
+              ).map((item) => (
                 <li key={item} className="flex items-center gap-1.5">
                   <Check className="h-4 w-4 text-sky-300" />
                   {item}
@@ -432,30 +519,68 @@ export function LandingPage({ isStaff }: { isStaff: boolean }) {
       </div>
 
       <Section
-        id="portals"
-        title="Three portals, one platform"
-        text="Candidates, recruiters and administrators each get their own dashboard and navigation, all on the same live data."
+        id="get-started"
+        title="Two ways in"
+        text="Choose your side. Recruiters work inside their organisation's private workspace; candidates manage their profile, applications and messages."
       >
-        <div className="grid gap-5 lg:grid-cols-3">
-          {PORTALS.map((portal, index) => (
+        <div className="grid gap-5 lg:grid-cols-2">
+          {ENTRY.map((entry, index) => (
             <Reveal
               as="article"
               delay={index * 90}
-              key={portal.title}
-              className="toon toon-hover flex flex-col p-6"
+              key={entry.title}
+              className="toon toon-hover flex flex-col p-6 sm:p-8"
+              aria-label={entry.title}
             >
               <span
-                className="flex h-11 w-11 items-center justify-center rounded-2xl text-white shadow-md"
+                className="flex h-12 w-12 items-center justify-center rounded-2xl text-white shadow-md"
                 style={{ background: POP[index % POP.length] }}
               >
-                <portal.icon className="h-5 w-5" />
+                <entry.icon className="h-6 w-6" />
               </span>
-              <h3 className="mt-4 text-lg font-semibold">{portal.title}</h3>
-              <p className="mt-1 text-sm text-muted-foreground">{portal.text}</p>
-              <Bullets items={portal.items} />
-              <p className="mt-auto pt-4 text-xs font-medium text-primary">{portal.who}</p>
+              <h3 className="mt-4 font-display text-2xl font-bold">{entry.title}</h3>
+              <p className="mt-1 text-muted-foreground">{entry.text}</p>
+              <Bullets items={entry.items} />
+              <div className="mt-auto flex flex-wrap gap-3 pt-6">
+                <Button asChild>
+                  <Link to="/signup" search={{ role: entry.audience }}>
+                    <UserPlus /> {entry.register}
+                  </Link>
+                </Button>
+                <Button asChild variant="outline">
+                  <Link to="/login">
+                    <LogIn /> Log in
+                  </Link>
+                </Button>
+              </div>
             </Reveal>
           ))}
+        </div>
+        <p className="mt-5 flex items-center gap-2 text-sm text-muted-foreground">
+          <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />A separate Admin Portal
+          lets platform administrators approve recruiters, moderate jobs and manage integrations.
+        </p>
+      </Section>
+
+      <Section
+        id="platform"
+        title="One platform for the whole hiring journey"
+        text="From finding the right person to the signed offer, with AI that explains itself and never acts without a recruiter."
+        muted
+      >
+        <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+          <div className="grid gap-5 sm:grid-cols-2">
+            {HIGHLIGHTS.map((item, index) => (
+              <Reveal as="article" delay={index * 80} key={item.title} className="toon p-5">
+                <item.icon className="h-6 w-6 text-primary" aria-hidden="true" />
+                <h3 className="mt-3 font-semibold">{item.title}</h3>
+                <p className="mt-1 text-sm leading-6 text-muted-foreground">{item.text}</p>
+              </Reveal>
+            ))}
+          </div>
+          <Reveal delay={120}>
+            <TrackingPreview />
+          </Reveal>
         </div>
       </Section>
 
@@ -476,7 +601,7 @@ export function LandingPage({ isStaff }: { isStaff: boolean }) {
 
       <Section
         id="features"
-        title={recruiter ? "Hire faster, with reasons" : "Everything a job seeker needs"}
+        title={recruiter ? "Hire faster, with reasons" : "Everything a candidate needs"}
         text={
           recruiter
             ? "Everything in the Recruiter Portal, from the first job post to the hire."
@@ -558,17 +683,29 @@ export function LandingPage({ isStaff }: { isStaff: boolean }) {
         <HeroDecor />
         <Reveal className="relative mx-auto max-w-4xl px-4 py-16 text-center sm:px-6">
           <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">
-            Build a resume or screen a talent pool
+            Hire as a team, or get hired with clarity
           </h2>
           <p className="mx-auto mt-2 max-w-md text-white/80">
-            One account, one place for job seekers and recruiters.
+            Recruiters register with their company email. Candidates can start with any email.
           </p>
-          <Button asChild size="lg" className="hero-cta group mt-6 px-8 hover:bg-white">
-            <Link to="/signup">
-              Get started
-              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-            </Link>
-          </Button>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Button asChild size="lg" className="hero-cta group px-8 hover:bg-white">
+              <Link to="/signup" search={{ role: "recruiter" }}>
+                I'm recruiting
+                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+              </Link>
+            </Button>
+            <Button
+              asChild
+              size="lg"
+              variant="outline"
+              className="border-white/40 bg-transparent px-8 text-white hover:bg-white hover:text-[var(--hero-ink)]"
+            >
+              <Link to="/signup" search={{ role: "candidate" }}>
+                I'm a candidate
+              </Link>
+            </Button>
+          </div>
         </Reveal>
       </section>
 

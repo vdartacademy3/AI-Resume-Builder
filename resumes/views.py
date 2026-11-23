@@ -15,6 +15,13 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from accounts.models import Profile
+from accounts.orgs import (
+    COMPANY_EMAIL_ERROR,
+    approved_colleagues,
+    attach_organization,
+    check_recruiter_email,
+    join_email_organization,
+)
 from accounts.roles import get_profile, recruiter_signup_allowed, user_payload
 
 from .exports import export_docx, export_json, export_pdf, export_txt, safe_filename
@@ -133,6 +140,20 @@ class LoginView(APIView):
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
+        profile = get_profile(user)
+        if (
+            profile.role == Profile.Role.RECRUITER
+            and not user.is_staff
+            and not recruiter_signup_allowed(user.email)
+        ):
+            return Response(
+                {
+                    "error": "Recruiter accounts sign in with an official company email. This "
+                    "account uses a personal address; ask an administrator to change it to your "
+                    "company email."
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
         update_last_login(None, user)  # token sign-ins skip Django's session login
         token, _ = Token.objects.get_or_create(user=user)
         return Response(user_payload(user, token))
@@ -195,14 +216,7 @@ class SignupView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         if role == Profile.Role.RECRUITER and not recruiter_signup_allowed(email):
-            return Response(
-                {
-                    "error": "Recruiter sign-up is limited to approved company email domains. "
-                    "Use your work email, or create a job seeker account and ask an "
-                    "administrator for recruiter access."
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return Response({"error": COMPANY_EMAIL_ERROR}, status=status.HTTP_400_BAD_REQUEST)
 
         user = User.objects.create_user(
             username=username,
@@ -216,6 +230,21 @@ class SignupView(APIView):
             profile.save(update_fields=["role", "updated_at"])
         from portal.services.platform import get_setting, log_activity, notify
 
+        if role == Profile.Role.RECRUITER:
+            organization = attach_organization(user, profile)
+            colleagues = list(approved_colleagues(organization, user))
+            if colleagues and organization.domain:
+                profile.approved = False
+                profile.save(update_fields=["approved", "updated_at"])
+                for colleague in colleagues:
+                    notify(
+                        colleague.user,
+                        f"{user.username} wants to join {organization.name}",
+                        f"{user.email} registered as a recruiter. Approve or decline them in "
+                        "My Organisation.",
+                        "/organization",
+                    )
+
         if role == Profile.Role.RECRUITER and get_setting("recruiter_approval_required"):
             profile.approved = False
             profile.save(update_fields=["approved", "updated_at"])
@@ -223,7 +252,8 @@ class SignupView(APIView):
                 notify(
                     admin,
                     "Recruiter waiting for approval",
-                    f"{user.username} ({user.email}) registered as a recruiter.",
+                    f"{user.username} ({user.email}) registered as a recruiter for "
+                    f"{profile.organization.name}.",
                     "/admin-recruiters?status=pending",
                 )
         log_activity(user, "user.signup", f"{user.username} signed up as {role}", user)
@@ -249,6 +279,7 @@ class AccountUpdateView(APIView):
         username = username.strip()
         email = email.strip()
         email_changed = bool(email) and email.lower() != (user.email or "").lower()
+        joins_company = False
         if not username and not password and not email_changed:
             return Response(
                 {"error": "Enter a new username, email or password"},
@@ -273,6 +304,9 @@ class AccountUpdateView(APIView):
                     {"error": "An account with this email already exists."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+            problem, joins_company = check_recruiter_email(get_profile(user), email)
+            if problem:
+                return Response({"error": problem}, status=status.HTTP_400_BAD_REQUEST)
             user.email = email
 
         if username and username != user.username:
@@ -294,6 +328,9 @@ class AccountUpdateView(APIView):
             user.set_password(password)
 
         user.save()
+        if email_changed and joins_company:
+            # Only now that everything else is valid and saved.
+            join_email_organization(get_profile(user))
         if password:
             Token.objects.filter(user=user).delete()
             token = Token.objects.create(user=user)

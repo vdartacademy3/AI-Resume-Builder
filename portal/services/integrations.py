@@ -13,7 +13,43 @@ import requests
 from django.conf import settings
 from django.core.cache import cache
 
-TOGGLEABLE = ("github", "himalayas", "remotive", "jobicy", "arbeitnow", "adzuna")
+TOGGLEABLE = (
+    "github",
+    "gitlab",
+    "stackoverflow",
+    "orcid",
+    "himalayas",
+    "remotive",
+    "jobicy",
+    "arbeitnow",
+    "adzuna",
+)
+
+# Set-up help shown on each external candidate-sourcing card.
+EXTERNAL_SOURCING = {
+    "github": {
+        "instructions": "Works without a token at about 60 requests an hour. Create a "
+        "fine-grained token at github.com/settings/personal-access-tokens with public "
+        "read-only access and no extra permissions, put it in .env as GITHUB_TOKEN and "
+        "restart Django (5,000 requests an hour).",
+    },
+    "gitlab": {
+        "instructions": "Create a free personal access token at "
+        "gitlab.com/-/user_settings/personal_access_tokens with only the read_api scope, put "
+        "it in .env as GITLAB_TOKEN and restart Django. Without a token GitLab does not allow "
+        "user search.",
+    },
+    "stackoverflow": {
+        "instructions": "No key needed. Search by a skill (for example python) to find the "
+        "people who answer best in it. For a higher daily quota, register an app at "
+        "stackapps.com and put the key in .env as STACKOVERFLOW_KEY.",
+    },
+    "orcid": {
+        "instructions": "No key needed. Covers every field (civil, mechanical and other "
+        "engineers, scientists, academics). Search by role, field or skill plus a location. "
+        "Set EXTERNAL_ORCID_ENABLED=False in .env to turn it off.",
+    },
+}
 OK_TTL = 24 * 3600
 
 
@@ -88,36 +124,30 @@ def integration_cards() -> list[dict]:
     cards: list[dict] = []
 
     # External candidate sourcing --------------------------------------------------------
-    github_on = bool(getattr(settings, "GITHUB_SEARCH_ENABLED", True))
-    logs = ExternalSearchLog.objects.filter(provider="github")
-    cards.append(
-        _card(
-            key="github",
-            name="GitHub",
-            group="External candidate sourcing",
-            description="Real public developer profiles for recruiters, with skills taken from "
-            "their own repositories. Profiles marked hireable are open to job offers.",
-            status=_status("github", ready=github_on, optional=False, disabled=disabled),
-            toggleable=True,
-            enabled="github" not in disabled,
-            testable=True,
-            optional_keys=[_key("GITHUB_TOKEN", False)],
-            settings=[
-                {
-                    "name": "GITHUB_SEARCH_ENABLED",
-                    "value": "True" if github_on else "False",
-                    "editable": False,
-                    "description": "Set in .env. False removes GitHub entirely.",
-                }
-            ],
-            instructions="Works without a token at about 60 requests an hour. Create a fine-grained "
-            "token at github.com/settings/personal-access-tokens with public read-only access and "
-            "no extra permissions, put it in .env as GITHUB_TOKEN and restart Django (5,000 "
-            "requests an hour).",
-            docs="https://docs.github.com/en/rest/search/search#search-users",
-            details=f"{logs.count()} searches, {logs.filter(success=False).count()} failed",
+    from .external import PROVIDERS as EXTERNAL_PROVIDERS
+
+    for provider in EXTERNAL_PROVIDERS.values():
+        ready = provider.is_configured()
+        logs = ExternalSearchLog.objects.filter(provider=provider.key)
+        meta = EXTERNAL_SOURCING.get(provider.key, {})
+        keys = [_key(provider.env, provider.requires_key)] if provider.env else []
+        cards.append(
+            _card(
+                key=provider.key,
+                name=provider.name,
+                group="External candidate sourcing",
+                description=provider.description,
+                status=_status(provider.key, ready=ready, optional=False, disabled=disabled),
+                toggleable=True,
+                enabled=provider.key not in disabled,
+                testable=ready,
+                required_keys=keys if provider.requires_key else [],
+                optional_keys=keys if not provider.requires_key else [],
+                instructions=meta.get("instructions", ""),
+                docs=provider.docs,
+                details=f"{logs.count()} searches, {logs.filter(success=False).count()} failed",
+            )
         )
-    )
 
     # Live job search ---------------------------------------------------------------------
     country = jobs.default_country()
@@ -292,6 +322,21 @@ def test_integration(key: str) -> tuple[bool, str]:
             True,
             f"Connected: {core.get('remaining', '?')} of {core.get('limit', '?')} requests left this hour.",
         )
+    from .external import PROVIDERS as EXTERNAL_PROVIDERS
+    from .external import ProviderError, SearchParams
+
+    if key in EXTERNAL_PROVIDERS:
+        provider = EXTERNAL_PROVIDERS[key]
+        if provider.requires_key and not provider.is_configured():
+            return False, f"Not configured: add {provider.env} to .env first."
+        try:
+            found = provider.search(SearchParams(title="developer", skills=("python",)))
+        except ProviderError as error:
+            return False, f"{provider.name}: {error}."
+        except requests.RequestException:
+            return False, f"{provider.name} could not be reached."
+        record_ok(key)
+        return True, f"Connected: {len(found['results'])} profiles for a sample search."
     if key in jobs.PROVIDERS:
         provider = jobs.PROVIDERS[key]
         if provider.requires_key and not provider.is_configured():

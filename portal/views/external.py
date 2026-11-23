@@ -45,6 +45,24 @@ class ExternalSearchView(APIView):
         serializer = ExternalSearchSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        params = external.SearchParams(
+            title=data.get("title", "").strip(),
+            skills=tuple(s.strip() for s in data.get("skills", []) if s.strip()),
+            location=data.get("location", "").strip(),
+            min_years=data.get("min_years") or 0,
+            education=data.get("education", "").strip(),
+            keywords=data.get("keywords", "").strip(),
+            sort=data.get("sort", ""),
+            open_to_work_only=data.get("open_to_work_only", False),
+        )
+        if params.is_empty():
+            return error("Enter a job title, skills, location, education or keywords.")
+        disabled = set(get_setting("disabled_integrations") or [])
+
+        # Default: one search across every enabled source, merged (like the live job search).
+        if not data.get("provider"):
+            return self._search_all(request, params, data.get("page_token", ""), disabled)
+
         provider = external.PROVIDERS.get(data["provider"])
         if provider is None:
             return error("Choose one of the available providers.")
@@ -61,18 +79,6 @@ class ExternalSearchView(APIView):
                 status.HTTP_503_SERVICE_UNAVAILABLE,
                 provider=provider.key,
             )
-        params = external.SearchParams(
-            title=data.get("title", "").strip(),
-            skills=tuple(s.strip() for s in data.get("skills", []) if s.strip()),
-            location=data.get("location", "").strip(),
-            min_years=data.get("min_years") or 0,
-            education=data.get("education", "").strip(),
-            keywords=data.get("keywords", "").strip(),
-            sort=data.get("sort", ""),
-            open_to_work_only=data.get("open_to_work_only", False),
-        )
-        if params.is_empty():
-            return error("Enter a job title, skills, location, education or keywords.")
         page_token = data.get("page_token", "")
         try:
             found = provider.search(params, page_token)
@@ -99,3 +105,32 @@ class ExternalSearchView(APIView):
                 f"Searched {provider.name} ({len(found['results'])} results)",
             )
         return Response({"provider": provider.key, "provider_name": provider.name, **found})
+
+    def _search_all(self, request, params, page_token, disabled):
+        page = int(page_token) if str(page_token).isdigit() else 1
+        try:
+            found = external.search_all(params, page=page, disabled=disabled)
+        except external.ProviderError as problem:
+            return error(str(problem), problem.status)
+        for source in found["sources"]:
+            if source.get("skipped"):
+                continue
+            if source["ok"]:
+                record_ok(source["key"])
+            ExternalSearchLog.objects.create(
+                user=request.user,
+                provider=source["key"],
+                query=params.as_dict(),
+                result_count=source["count"],
+                success=source["ok"],
+                error=source.get("error", "")[:300],
+            )
+        if page <= 1:
+            working = ", ".join(s["name"] for s in found["sources"] if s["ok"]) or "no sources"
+            log_activity(
+                request.user,
+                "external.search",
+                f"Searched external sources ({len(found['results'])} results from {working})",
+            )
+        found["next_page"] = str(page + 1) if found["has_more"] else ""
+        return Response(found)

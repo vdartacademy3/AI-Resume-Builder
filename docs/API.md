@@ -54,14 +54,14 @@ Rooted at `/api/recruiting/`. Recruiter endpoints return 403 for other roles.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `status/` | Which optional integrations are configured. |
-| GET | `resumes/` | Talent pool (`search`, `status`, `qualification`, `skill`, `source`, `ordering`, `page`). |
+| GET | `resumes/` | Talent pool of the recruiter's organisation plus resumes candidates uploaded themselves (`search`, `status` (this organisation's status), `qualification`, `skill`, `certification`, `category`, `source`, `ordering`, `page`). |
 | POST | `resumes/upload/` | Multipart `files` (PDF, DOCX, TXT, ZIP, CSV) and `source`; per-file results. |
 | POST | `resumes/import-drive/` | Import a public Google Drive file or folder link. |
 | GET | `resumes/export/` | Excel export of the filtered pool. |
-| GET, PATCH, DELETE | `resumes/{id}/` | Detail, change status, delete. |
+| GET, PATCH, DELETE | `resumes/{id}/` | Detail (this organisation's screenings only), change this organisation's status, delete (organisation uploads only; 403 for a candidate's own resume). |
 | GET | `resumes/{id}/file/` | The original uploaded file. |
 | POST | `resumes/{id}/to-builder/` | Create a Builder resume from the parsed details. |
-| GET, POST | `screenings/` | List runs, or rank the pool against a job description. |
+| GET, POST | `screenings/` | The organisation's runs, or rank its pool against a job description. |
 | GET, DELETE | `screenings/{id}/` | Ranked results with score breakdowns. |
 | POST | `screenings/{id}/shortlist/` | `top_n` with optional score range, or `result_ids` with `shortlisted`. |
 | GET | `screenings/{id}/export/` | Excel (`scope` is `all`, `shortlisted` or `selected`). |
@@ -83,24 +83,33 @@ Rooted at `/api/portal/`. All endpoints need a signed-in user; the role rules ar
 | POST | `jobs/{id}/apply/` | Candidate applies with `resume_id` (optional) and `cover_letter`. 409 if already applied. |
 | POST | `jobs/{id}/report/` | Report a post with a `reason`. |
 | POST, DELETE | `jobs/{id}/save/` | Candidate saves or unsaves a job. List saved jobs with `jobs/?saved=1`. |
-| GET | `applications/` | Own (candidate), to own posts (recruiter) or all (admin). Filters `job`, `status` (comma list), `eligible`, `search`, `ordering`. |
-| GET, PATCH | `applications/{id}/` | Details. Recruiters set `status` and `recruiter_notes`; candidates may only set `status=withdrawn`. |
+| GET | `applications/` | Own (candidate), to the organisation's posts (recruiter) or all (admin). Filters `job`, `status` (comma list), `eligible`, `search`, `ordering`; `with_counts=1` adds `stage_counts`. Each item has `history` (status, at, by, by_name, note) and `conversation` (messages, unread, pending suggestions). |
+| GET, PATCH | `applications/{id}/` | Details. Recruiters of the organisation set `status` (one of the 13 stages: `applied`, `under_review`, `shortlisted`, `email_sent`, `interview_scheduled`, `interviewed`, `assessment_pending`, `selected`, `offer_sent`, `offer_accepted`, `hired`, `rejected`, `on_hold`), an optional `note`, and `recruiter_notes`; candidates may only set `status=withdrawn`. |
+| GET, POST | `applications/{id}/emails/` | The conversation. Recruiters POST `kind`, `subject`, `body` and optional `set_status` to send; the candidate POSTs `body` to reply (only after a recruiter has written). Candidates never receive `analysis` or suggestions. |
+| POST | `applications/{id}/emails/log/` | Recruiter records a reply received in their own mailbox (`body`, optional `subject`); it is analysed like any reply. |
+| GET, POST | `pool/{resume_id}/emails/` | Conversation with a talent-pool candidate (organisation-only). POST sends (`kind`, `subject`, `body`) or logs a reply (`log_reply: true`, `body`). |
+| GET | `email-templates/` | Filled-in templates for `?application=` or `?resume=`, with the stage each usually leads to. |
+| POST | `emails/{id}/suggestion/` | Recruiter approves (`{"accept": true}`) or dismisses the stage a reply suggested. |
+| GET | `inbox/` | Replies waiting for a recruiter (pending suggestion or action needed). |
+| GET, PATCH | `organization/` | Recruiter's organisation, colleagues (with pending join requests) and totals; PATCH `name` renames it. |
+| POST | `organization/members/{user_id}/` | An approved recruiter approves (`{"approve": true}`) or declines a colleague waiting to join; declined people become candidates. |
 | GET | `applications/{id}/resume/` | The resume file sent with the application. |
 | POST | `applications/bulk/` | Recruiter sets `status` on up to 200 `ids` at once (candidates are notified). |
 | GET | `applications/export/` | Excel of the applications visible to the recruiter (same filters as the list). |
 | GET, POST | `interviews/` | List (`when=upcoming|past`); POST schedules one for an `application`. |
 | PATCH | `interviews/{id}/` | Reschedule (future only, no clash with the recruiter's other interviews), complete or cancel. |
 | GET | `interviews/{id}/calendar/` | `.ics` invite for the candidate or recruiter. |
-| GET, PUT | `me/profile/` | Candidate profile with `completion` and `missing`. |
+| GET, PUT | `me/profile/` | Candidate profile with `completion` and `missing`, including `job_status` (`open_to_work`, `open_to_offers`, `not_looking`, `hired`) and `job_status_updated_at`. |
 | GET, POST | `me/resumes/` | Candidate's uploaded resumes (up to 10); POST uploads one. |
 | GET, POST, DELETE | `me/resumes/{id}/` | File, copy into the Resume Builder, delete. |
 | GET, POST | `notifications/` | List with `unread` count; POST marks all read. |
 | PATCH, DELETE | `notifications/{id}/` | Mark read or delete one. |
 | GET | `live-jobs/` | Live listings from every enabled job board: `q`, `location`, `country` (a name, or `any` for worldwide; default from the admin setting or `JOB_SEARCH_COUNTRY`), `category`, `level`, `work_mode`, `employment_type`, `sort` (`relevance` or `newest`), `page`, `page_size` (max 50), `refresh=1` (bypasses the 10-minute cache; rate-limited). Returns `results`, `count`, `sources` (status per board), `facets` and `countries`. 502 only when every board fails. |
 | GET, POST, DELETE | `live-jobs/saved/` | Candidate's bookmarked live listings. POST takes the listing (`id`, `url` and display fields); DELETE takes `?id=`. |
-| GET | `candidates/` | Recruiters and admins: registered candidates (`search`, `skill`, `location`, `availability`, `min_experience`, `page`). Email and phone are blank when the candidate hid them. |
-| GET | `candidates/{id}/` | Full profile, resumes and the candidate's applications to the caller's own jobs (all jobs for admins). |
-| GET | `external/providers/` | External sources, whether each is configured and `enabled` (never the key). |
+| GET | `candidates/` | Recruiters and admins: registered candidates (`search`, `skill`, `location`, `availability`, `min_experience`, `education`, `certification`, `work_mode`, `employment_type`, `preferred_location`, `role_type` (`technical` or `non_technical`), `job_status` (`open_to_work`, `open_to_offers`, `not_looking`, `hired`, or `available` to hide hired and not looking), `page`). With `job` (one of the organisation's posts) each row has a `match` and the list is sorted by fit. Email and phone are blank when the candidate hid them. |
+| GET | `candidates/{id}/` | Full profile, resumes and the candidate's applications to the organisation's jobs (all jobs for admins); `match` with `?job=`. |
+| POST | `candidates/{id}/assess/` | `{"job": id}`: explained fit (score, strengths, gaps, recommendation); with an AI model also a written assessment and interview questions (`source: ai`). |
+| GET | `external/providers/` | External candidate sources (GitHub, GitLab, Stack Overflow): whether each is configured, `requires_key` and `enabled` (never the key). |
 | POST | `external/search/` | `provider`, `title`, `skills`, `location`, `min_years`, `education`, `keywords`, `sort`, `open_to_work_only`, `page_token`. 403 when an administrator turned the source off, 503 when not configured, 429 on rate limits. |
 | GET | `admin/users/` | `role`, `status` (`active`, `inactive`, `pending`), `search`. |
 | PATCH, DELETE | `admin/users/{id}/` | `is_active`, `approved`, `role`; delete. |

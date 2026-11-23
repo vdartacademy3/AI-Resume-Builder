@@ -45,12 +45,32 @@ class CandidateResumeListSerializer(serializers.ModelSerializer):
 
     def to_representation(self, obj):
         data = super().to_representation(obj)
+        # Each organisation sees its own pool status (see services/scope.py).
+        status = getattr(obj, "org_status", None)
+        if status is None and "statuses" in self.context:
+            statuses = self.context["statuses"]
+            status = (
+                obj.status
+                if statuses is None or not obj.owner_id
+                else statuses.get(obj.pk, CandidateResume.Status.NEW)
+            )
+        if status is None and "org_id" in self.context:
+            from .services.scope import status_of
+
+            status = status_of(obj, self.context["org_id"])
+        if status:
+            data["status"] = status
+            data["status_label"] = CandidateResume.Status(status).label
         if self.respect_privacy and obj.owner_id:
             profile = getattr(obj.owner, "candidate_profile", None)
             if profile is not None and not profile.contact_visible:
                 data["email"] = ""
                 data["phone"] = ""
                 data["contact_hidden"] = True
+            # The candidate's own job status (open to work, hired...) helps recruiters skip.
+            if profile is not None and profile.job_status:
+                data["job_status"] = profile.job_status
+                data["job_status_label"] = profile.get_job_status_display()
         return data
 
     def get_has_file(self, obj):
@@ -81,6 +101,10 @@ class CandidateResumeDetailSerializer(CandidateResumeListSerializer):
         )
 
     def get_screenings(self, obj):
+        results = obj.screening_results.select_related("run")
+        if not self.context.get("all_orgs"):
+            # Only this organisation's own screenings.
+            results = results.filter(run__organization_id=self.context.get("org_id") or -1)
         return [
             {
                 "run_id": result.run_id,
@@ -90,9 +114,7 @@ class CandidateResumeDetailSerializer(CandidateResumeListSerializer):
                 "shortlisted": result.shortlisted,
                 "created_at": result.run.created_at,
             }
-            for result in obj.screening_results.select_related("run").order_by("-run__created_at")[
-                :10
-            ]
+            for result in results.order_by("-run__created_at")[:10]
         ]
 
 
@@ -232,3 +254,12 @@ class AssistantSerializer(serializers.Serializer):
 class DriveImportSerializer(serializers.Serializer):
     url = serializers.URLField(max_length=500)
     source = serializers.CharField(max_length=60, required=False, allow_blank=True)
+
+
+def scope_context(user) -> dict:
+    """Serializer context for a recruiter: their organisation, or every one for administrators."""
+    from accounts.orgs import org_id_of
+
+    if user.is_staff:
+        return {"org_id": None, "all_orgs": True}
+    return {"org_id": org_id_of(user), "all_orgs": False}

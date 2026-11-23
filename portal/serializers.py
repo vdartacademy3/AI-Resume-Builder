@@ -5,6 +5,7 @@ from accounts.roles import get_role
 from parsing.skills import normalize_skill_list
 
 from .models import (
+    CandidateEmail,
     ActivityLog,
     Application,
     CandidateProfile,
@@ -184,6 +185,7 @@ class ApplicationSerializer(serializers.ModelSerializer):
     candidate = serializers.SerializerMethodField()
     resume = serializers.SerializerMethodField()
     interviews = InterviewSerializer(many=True, read_only=True)
+    conversation = serializers.SerializerMethodField()
 
     class Meta:
         model = Application
@@ -195,6 +197,7 @@ class ApplicationSerializer(serializers.ModelSerializer):
             "cover_letter",
             "status",
             "status_label",
+            "conversation",
             "history",
             "match_score",
             "match",
@@ -205,18 +208,48 @@ class ApplicationSerializer(serializers.ModelSerializer):
             "updated_at",
         )
 
+    def get_conversation(self, obj):
+        emails = list(obj.emails.all())  # prefetched by visible_applications
+        inbound = [e for e in emails if e.direction == CandidateEmail.Direction.INBOUND]
+        outbound = [e for e in emails if e.direction == CandidateEmail.Direction.OUTBOUND]
+        data = {
+            "messages": len(emails),
+            "unread_for_candidate": sum(1 for e in outbound if not e.read_by_candidate),
+            "pending_suggestions": sum(
+                1 for e in inbound if e.suggestion == CandidateEmail.Suggestion.PENDING
+            ),
+            "needs_action": any((e.analysis or {}).get("needs_action") for e in inbound[-1:]),
+            "last_at": emails[-1].created_at if emails else None,
+        }
+        request = self.context.get("request")
+        if request is not None and request.user.pk == obj.candidate_id:
+            # The reply analysis is for recruiters only.
+            data["pending_suggestions"] = 0
+            data["needs_action"] = False
+        return data
+
     def get_job(self, obj):
         job = obj.job
         return {
             "id": job.id,
             "title": job.title,
             "company": job.company,
+            "organization": job.organization.name if job.organization_id else "",
             "location": job.location,
             "status": job.status,
             "is_public": job.is_public,
         }
 
     def get_candidate(self, obj):
+        data = self._candidate(obj)
+        profile = getattr(obj.candidate, "candidate_profile", None)
+        data["job_status"] = profile.job_status if profile else ""
+        data["job_status_label"] = (
+            profile.get_job_status_display() if profile and profile.job_status else ""
+        )
+        return data
+
+    def _candidate(self, obj):
         user = obj.candidate
         profile = getattr(user, "candidate_profile", None)
         viewer = self.context.get("request").user if self.context.get("request") else None
@@ -278,6 +311,7 @@ class ApplicationRecruiterUpdateSerializer(serializers.Serializer):
         required=False,
     )
     recruiter_notes = serializers.CharField(required=False, allow_blank=True, max_length=4000)
+    note = serializers.CharField(required=False, allow_blank=True, max_length=300)
 
 
 class ApplySerializer(serializers.Serializer):
@@ -302,6 +336,12 @@ class CandidateProfileSerializer(serializers.ModelSerializer):
             "headline",
             "preferred_role",
             "availability",
+            "job_status",
+            "job_status_updated_at",
+            "preferred_work_mode",
+            "preferred_employment_type",
+            "preferred_locations",
+            "certifications",
             "phone",
             "location",
             "about",
@@ -313,10 +353,41 @@ class CandidateProfileSerializer(serializers.ModelSerializer):
             "contact_visible",
             "updated_at",
         )
-        read_only_fields = ("updated_at",)
+        read_only_fields = ("updated_at", "job_status_updated_at")
+
+    def update(self, instance, validated_data):
+        if "job_status" in validated_data and validated_data["job_status"] != instance.job_status:
+            from django.utils import timezone
+
+            validated_data["job_status_updated_at"] = timezone.now()
+        return super().update(instance, validated_data)
 
     def validate_skills(self, value):
         return clean_skills(value)
+
+    def validate_certifications(self, value):
+        if isinstance(value, str):
+            value = value.split(",")
+        if not isinstance(value, list):
+            raise serializers.ValidationError("Certifications must be a list.")
+        cleaned = []
+        for item in value:
+            text = str(item or "").strip()[:150]
+            if text and text.lower() not in {c.lower() for c in cleaned}:
+                cleaned.append(text)
+        if len(cleaned) > 30:
+            raise serializers.ValidationError("Add at most 30 certifications.")
+        return cleaned
+
+    def validate_preferred_work_mode(self, value):
+        if value and value not in JobPost.WorkMode.values:
+            raise serializers.ValidationError("Choose on site, remote or hybrid.")
+        return value
+
+    def validate_preferred_employment_type(self, value):
+        if value and value not in JobPost.EmploymentType.values:
+            raise serializers.ValidationError("Choose a valid employment type.")
+        return value
 
     def _clean_entries(self, value, keys, label):
         if not isinstance(value, list):
@@ -372,6 +443,7 @@ class AdminUserSerializer(serializers.ModelSerializer):
     application_count = serializers.IntegerField(read_only=True, default=0)
     resume_count = serializers.IntegerField(read_only=True, default=0)
     full_name = serializers.SerializerMethodField()
+    organization = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -380,6 +452,7 @@ class AdminUserSerializer(serializers.ModelSerializer):
             "username",
             "email",
             "full_name",
+            "organization",
             "is_active",
             "is_staff",
             "role",
@@ -400,6 +473,11 @@ class AdminUserSerializer(serializers.ModelSerializer):
 
     def get_full_name(self, obj):
         return candidate_display_name(obj)
+
+    def get_organization(self, obj):
+        profile = getattr(obj, "profile", None)
+        organization = profile.organization if profile else None
+        return organization.name if organization else ""
 
 
 class JobReportSerializer(serializers.ModelSerializer):
@@ -457,7 +535,8 @@ class ExternalSearchLogSerializer(serializers.ModelSerializer):
 
 
 class ExternalSearchSerializer(serializers.Serializer):
-    provider = serializers.CharField(max_length=40)
+    # Blank = search every enabled source at once and merge the results.
+    provider = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
     title = serializers.CharField(required=False, allow_blank=True, max_length=150)
     skills = serializers.ListField(
         child=serializers.CharField(max_length=60), required=False, max_length=15
@@ -469,3 +548,83 @@ class ExternalSearchSerializer(serializers.Serializer):
     page_token = serializers.CharField(required=False, allow_blank=True, max_length=2000)
     sort = serializers.ChoiceField(choices=["", "followers"], required=False, default="")
     open_to_work_only = serializers.BooleanField(required=False, default=False)
+
+
+class CandidateEmailSerializer(serializers.ModelSerializer):
+    kind_label = serializers.CharField(source="get_kind_display", read_only=True)
+    channel_label = serializers.CharField(source="get_channel_display", read_only=True)
+    delivery_label = serializers.CharField(source="get_delivery_display", read_only=True)
+    sent_by_name = serializers.SerializerMethodField()
+    suggested_label = serializers.SerializerMethodField()
+    job_title = serializers.SerializerMethodField()
+    organization_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CandidateEmail
+        fields = (
+            "id",
+            "application",
+            "resume",
+            "direction",
+            "kind",
+            "kind_label",
+            "channel",
+            "channel_label",
+            "subject",
+            "body",
+            "from_email",
+            "to_email",
+            "sent_by_name",
+            "delivery",
+            "delivery_label",
+            "error",
+            "analysis",
+            "suggested_status",
+            "suggested_label",
+            "suggestion",
+            "job_title",
+            "organization_name",
+            "created_at",
+        )
+
+    # Fields only recruiters see: the analysis, suggestions and delivery problems.
+    RECRUITER_ONLY = ("analysis", "suggested_status", "suggested_label", "suggestion", "error")
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        if self.context.get("candidate_view"):
+            for field in self.RECRUITER_ONLY:
+                data.pop(field, None)
+        return data
+
+    def get_sent_by_name(self, obj):
+        return obj.sent_by.get_username() if obj.sent_by else ""
+
+    def get_suggested_label(self, obj):
+        if not obj.suggested_status:
+            return ""
+        return dict(Application.Status.choices).get(obj.suggested_status, obj.suggested_status)
+
+    def get_job_title(self, obj):
+        return obj.application.job.title if obj.application_id else ""
+
+    def get_organization_name(self, obj):
+        return obj.organization.name if obj.organization_id else ""
+
+
+class SendEmailSerializer(serializers.Serializer):
+    kind = serializers.ChoiceField(
+        choices=[c for c in CandidateEmail.Kind.values if c != CandidateEmail.Kind.REPLY]
+    )
+    subject = serializers.CharField(max_length=200)
+    body = serializers.CharField(max_length=20000)
+    set_status = serializers.ChoiceField(
+        choices=[c for c in Application.Status.values if c != Application.Status.WITHDRAWN],
+        required=False,
+        allow_blank=True,
+    )
+
+
+class ReplySerializer(serializers.Serializer):
+    body = serializers.CharField(max_length=20000)
+    subject = serializers.CharField(max_length=200, required=False, allow_blank=True)

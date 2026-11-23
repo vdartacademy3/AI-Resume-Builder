@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { WandSparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { APPLICATION_STATUS } from "@/lib/portalApi";
 import { PageShell, RoleGate } from "@/components/recruiting/PageShell";
 import { ApplicationsBoard } from "@/components/portal/ApplicationsBoard";
 
@@ -12,12 +13,11 @@ export const Route = createFileRoute("/shortlisted")({
   ),
 });
 
-const STAGES = [
-  { value: "shortlisted", label: "Shortlisted" },
-  { value: "interview", label: "Interview" },
-  { value: "offered", label: "Offered" },
-  { value: "hired", label: "Hired" },
-];
+// Shortlisted and every stage after it.
+const STAGES = APPLICATION_STATUS.slice(
+  APPLICATION_STATUS.findIndex((s) => s.value === "shortlisted"),
+  APPLICATION_STATUS.findIndex((s) => s.value === "hired") + 1,
+);
 
 function Shortlisted() {
   return (

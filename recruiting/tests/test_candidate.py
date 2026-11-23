@@ -341,11 +341,16 @@ class AssistantTests(RecruitingTestCase):
         self.assertEqual(status.data["source"], "status")
         self.assertIn("could not find an application", status.data["reply"])
 
-        CandidateResume.objects.create(owner=self.candidate, name="Cand", status="shortlisted")
+        from portal.models import Application, JobPost
+
+        job = JobPost.objects.create(
+            recruiter=self.recruiter, title="Analyst", company="Acme", description="SQL"
+        )
+        Application.objects.create(job=job, candidate=self.candidate, status="shortlisted")
         status = self.client.post(
             "/api/recruiting/assistant/", {"message": "track my application"}, format="json"
         )
-        self.assertIn("Shortlisted", status.data["reply"])
+        self.assertIn("Analyst at Acme: Shortlisted", status.data["reply"])
 
         unknown = self.client.post(
             "/api/recruiting/assistant/", {"message": "What is the capital of Peru?"}, format="json"
@@ -359,12 +364,25 @@ class AssistantTests(RecruitingTestCase):
         )
 
     def test_recruiter_status_lookup(self):
-        CandidateResume.objects.create(name="Jane", email="jane@example.com", status="rejected")
+        from accounts.orgs import org_of
+
+        CandidateResume.objects.create(
+            name="Jane",
+            email="jane@example.com",
+            status="rejected",
+            organization=org_of(self.recruiter),
+        )
+        CandidateResume.objects.create(name="Other company", email="x@example.com")
         self.client.force_authenticate(self.recruiter)
         reply = self.client.post(
             "/api/recruiting/assistant/", {"message": "status of jane@example.com"}, format="json"
         ).data["reply"]
         self.assertIn("Jane: Not selected", reply)
+        # Another organisation's upload is invisible.
+        other = self.client.post(
+            "/api/recruiting/assistant/", {"message": "status of x@example.com"}, format="json"
+        ).data["reply"]
+        self.assertIn("No application was found", other)
 
     @override_settings(LLM_PROVIDER="openai", LLM_MODEL="test-model")
     @patch("ai.services.llm.stream_chat", return_value=iter(["Grounded AI answer."]))

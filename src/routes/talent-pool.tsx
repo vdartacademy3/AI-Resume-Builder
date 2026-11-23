@@ -15,6 +15,7 @@ import {
   WandSparkles,
 } from "lucide-react";
 import { toast } from "sonner";
+import { RecruiterConversation } from "@/components/portal/Conversation";
 import { PageShell, RoleGate } from "@/components/recruiting/PageShell";
 import {
   EmptyState,
@@ -1012,6 +1013,10 @@ function CandidateDetailDialog({
                   </ul>
                 </div>
               )}
+
+              <div className="rounded-xl border border-border p-4">
+                <RecruiterConversation target={{ resume: detail.id }} />
+              </div>
 
               {sections.map(([title, body]) => (
                 <div key={title}>

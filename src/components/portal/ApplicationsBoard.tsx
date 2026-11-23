@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
   CalendarClock,
@@ -53,6 +54,7 @@ import { getApiErrorMessage } from "@/lib/resumeApi";
 import { ApplicationBadge, ErrorNote, LoadingRows, Pager } from "./ui";
 import { formatDateTime, relativeTime, useLoad } from "./hooks";
 import { usePersistentState } from "./persist";
+import { RecruiterConversation } from "@/components/portal/Conversation";
 
 const RECRUITER_STATUSES = APPLICATION_STATUS.filter((s) => s.value !== "withdrawn");
 
@@ -609,7 +611,7 @@ export function ApplicationDialog({
                 {app.history.map((step) => (
                   <li key={`${step.status}-${step.at}`}>
                     {APPLICATION_STATUS.find((s) => s.value === step.status)?.label ?? step.status}{" "}
-                    · {new Date(step.at).toLocaleDateString()} ({step.by})
+                    · {new Date(step.at).toLocaleDateString()} ({step.by_name ?? step.by})
                   </li>
                 ))}
               </ol>
@@ -683,6 +685,28 @@ export function ApplicationDialog({
                 ))}
               </section>
             )}
+
+            <div className="rounded-xl border border-border p-4">
+              <RecruiterConversation
+                target={{ application: app.id }}
+                currentStatus={app.status}
+                onStageChanged={() => {
+                  void reload();
+                  onChanged();
+                }}
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Full journey, history and replies:{" "}
+              <Link
+                to="/candidate-tracking"
+                search={{ application: app.id }}
+                className="font-medium text-primary hover:underline"
+              >
+                open in Candidate Tracking
+              </Link>
+              .
+            </p>
           </>
         )}
       </DialogContent>

@@ -502,3 +502,172 @@ class AdminIntegrationsTests(PortalTestCase):
         self.assertEqual(
             self.cand.post("/api/portal/admin/integrations/github/test/").status_code, 403
         )
+
+
+class NonTechnicalSearchTests(PortalTestCase):
+    """Candidate search and evaluation work for non-technical roles, not just developers."""
+
+    def setUp(self):
+        super().setUp()
+        self.hr = make_user("hrperson")
+        CandidateProfile.objects.create(
+            user=self.hr,
+            full_name="Meena HR",
+            headline="HR executive",
+            skills=["Recruitment", "Payroll", "Onboarding", "HRMS", "Employee Relations"],
+            certifications=["SHRM-CP"],
+            years_experience=4,
+            preferred_work_mode="hybrid",
+            education=[{"degree": "MBA HR", "institution": "Madras University"}],
+        )
+        self.dev = make_user("devperson")
+        CandidateProfile.objects.create(
+            user=self.dev,
+            full_name="Arjun Dev",
+            headline="Python developer",
+            skills=["Python", "Django", "AWS", "Docker"],
+            certifications=["AWS Certified Developer"],
+            years_experience=3,
+            preferred_work_mode="remote",
+        )
+        self.job = self.post_job(
+            title="HR Executive",
+            description="HR executive for recruitment, payroll processing, employee onboarding "
+            "and HRMS administration.",
+            skills=["Recruitment", "Payroll", "Onboarding", "HRMS"],
+            experience_min=2,
+        )
+
+    def names(self, **params):
+        data = self.rec.get("/api/portal/candidates/", params).data
+        return [row["name"] for row in data["results"]]
+
+    def test_role_type_certifications_and_preferences(self):
+        self.assertEqual(self.names(role_type="non_technical"), ["Meena HR"])
+        self.assertEqual(self.names(role_type="technical"), ["Arjun Dev"])
+        self.assertEqual(self.names(certification="shrm"), ["Meena HR"])
+        self.assertEqual(self.names(education="MBA"), ["Meena HR"])
+        self.assertEqual(self.names(work_mode="remote"), ["Arjun Dev"])
+        row = self.rec.get("/api/portal/candidates/", {"search": "Meena"}).data["results"][0]
+        self.assertEqual(row["certifications"], ["SHRM-CP"])
+        self.assertEqual(row["preferences"]["work_mode"], "hybrid")
+
+    def test_candidates_are_ranked_against_a_non_technical_job(self):
+        data = self.rec.get("/api/portal/candidates/", {"job": self.job["id"]}).data
+        first, second = data["results"][0], data["results"][1]
+        self.assertEqual(first["name"], "Meena HR")
+        self.assertGreater(first["match"]["score"], second["match"]["score"])
+        self.assertIn("Payroll", first["match"]["matched_skills"])
+        self.assertEqual(data["job"]["title"], "HR Executive")
+        # Only the organisation's own jobs can be used.
+        other = client_for(self.other_recruiter)
+        self.assertEqual(
+            other.get("/api/portal/candidates/", {"job": self.job["id"]}).status_code, 404
+        )
+
+    @override_settings(LLM_PROVIDER="", LLM_MODEL="")
+    def test_assessment_without_ai_uses_the_score(self):
+        url = f"/api/portal/candidates/{self.hr.pk}/assess/"
+        response = self.rec.post(url, {"job": self.job["id"]}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["source"], "rules")
+        self.assertIn("Has Payroll", response.data["strengths"])
+        self.assertIn(response.data["recommendation"], {"strong fit", "possible fit", "not a fit"})
+        other = client_for(self.other_recruiter)
+        self.assertEqual(other.post(url, {"job": self.job["id"]}, format="json").status_code, 400)
+
+    @override_settings(LLM_PROVIDER="openai", LLM_MODEL="test-model")
+    def test_assessment_with_ai(self):
+        answer = {
+            "summary": "Solid HR generalist with payroll depth.",
+            "strengths": ["Payroll", "Onboarding"],
+            "gaps": ["No statutory compliance"],
+            "recommendation": "strong fit",
+            "interview_questions": ["Walk us through a payroll cycle."],
+        }
+        with patch("ai.services.llm.generate_json", return_value=answer) as model:
+            response = self.rec.post(
+                f"/api/portal/candidates/{self.hr.pk}/assess/",
+                {"job": self.job["id"]},
+                format="json",
+            )
+        self.assertEqual(response.data["source"], "ai")
+        self.assertEqual(response.data["recommendation"], "strong fit")
+        self.assertEqual(response.data["interview_questions"], ["Walk us through a payroll cycle."])
+        self.assertIn("match", response.data)  # the explainable score is always included
+        sent = model.call_args.args[1]
+        self.assertEqual(sent["job"]["title"], "HR Executive")
+
+
+class JobStatusTests(PortalTestCase):
+    """Candidates say whether they are open to work; recruiters can skip people who are hired."""
+
+    def setUp(self):
+        super().setUp()
+        self.people = {}
+        for name, status, skills in (
+            ("open", "open_to_work", ["Payroll", "Recruitment"]),
+            ("offers", "open_to_offers", ["Payroll"]),
+            ("busy", "not_looking", ["Payroll", "Recruitment", "Onboarding"]),
+            ("taken", "hired", ["Payroll", "Recruitment", "Onboarding", "HRMS"]),
+            ("silent", "", ["Payroll"]),
+        ):
+            user = make_user(name)
+            CandidateProfile.objects.create(
+                user=user, full_name=name.title(), skills=skills, job_status=status
+            )
+            self.people[name] = user
+
+    def names(self, **params):
+        data = self.rec.get("/api/portal/candidates/", params).data
+        return sorted(row["name"] for row in data["results"])
+
+    def test_candidate_sets_their_job_status(self):
+        client = client_for(self.people["open"])
+        response = client.put("/api/portal/me/profile/", {"job_status": "hired"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["job_status"], "hired")
+        self.assertIsNotNone(response.data["job_status_updated_at"])
+        bad = client.put("/api/portal/me/profile/", {"job_status": "retired"}, format="json")
+        self.assertEqual(bad.status_code, 400)
+
+    def test_recruiters_see_and_filter_job_status(self):
+        rows = {r["name"]: r for r in self.rec.get("/api/portal/candidates/").data["results"]}
+        self.assertEqual(rows["Taken"]["job_status_label"], "Hired")
+        self.assertEqual(rows["Silent"]["job_status_label"], "Not stated")
+        self.assertEqual(self.names(job_status="available"), ["Offers", "Open", "Silent"])
+        self.assertEqual(self.names(job_status="hired"), ["Taken"])
+        self.assertEqual(self.names(job_status="open_to_work"), ["Open"])
+
+    def test_hired_and_not_looking_rank_last_against_a_job(self):
+        job = self.post_job(
+            title="HR Executive",
+            description="Payroll, recruitment, onboarding and HRMS.",
+            skills=["Payroll", "Recruitment", "Onboarding", "HRMS"],
+        )
+        order = [
+            row["name"]
+            for row in self.rec.get("/api/portal/candidates/", {"job": job["id"]}).data["results"]
+        ]
+        # "Taken" matches best but is hired, so the available people come first.
+        self.assertEqual(set(order[-2:]), {"Taken", "Busy"})
+        self.assertEqual(order[0], "Open")
+
+    def test_hiring_marks_the_candidate_as_hired(self):
+        job = self.post_job()
+        self.upload_resume(client_for(self.people["open"]))
+        client_for(self.people["open"]).post(
+            f"/api/portal/jobs/{job['id']}/apply/", {}, format="json"
+        )
+        application = Application.objects.get()
+        self.rec.patch(
+            f"/api/portal/applications/{application.pk}/", {"status": "hired"}, format="json"
+        )
+        profile = CandidateProfile.objects.get(user=self.people["open"])
+        self.assertEqual(profile.job_status, "hired")
+        self.assertIsNotNone(profile.job_status_updated_at)
+        listed = self.rec.get("/api/portal/applications/").data["results"][0]
+        self.assertEqual(listed["candidate"]["job_status_label"], "Hired")
+        self.assertTrue(
+            self.people["open"].notifications.filter(title="Your job status is now Hired").exists()
+        )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, timedelta
 
+from django.db.models import Q
 from django.utils import timezone
 
 from ..models import Interview, JobPost
@@ -17,10 +18,14 @@ def close_expired_jobs() -> int:
 
 
 def clashing_interview(recruiter, start, minutes: int, exclude_id=None):
-    """Return a scheduled interview of this recruiter that overlaps the given slot, if any."""
+    """Return a scheduled interview of this recruiter that overlaps the given slot, if any.
+
+    A recruiter's interviews are the ones they scheduled (older ones without a scheduler belong
+    to the job's poster).
+    """
     end = start + timedelta(minutes=minutes)
     candidates = Interview.objects.filter(
-        application__job__recruiter=recruiter,
+        Q(created_by=recruiter) | Q(created_by__isnull=True, application__job__recruiter=recruiter),
         status=Interview.Status.SCHEDULED,
         scheduled_at__lt=end,
         scheduled_at__gt=start - timedelta(hours=8),

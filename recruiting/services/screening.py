@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from django.db import transaction
-from django.utils import timezone
 
 from parsing.scoring import build_job_profile, score_resume
 
 from ..models import CandidateResume, ScreeningResult, ScreeningRun
+from .scope import update_status
 
 MAX_RESUMES_PER_RUN = 2000
 
@@ -53,23 +53,26 @@ def run_screening(run: ScreeningRun, resumes) -> ScreeningRun:
             ]
         )
         ids = [resume.pk for resume, _ in scored]
-        CandidateResume.objects.filter(pk__in=ids, status=CandidateResume.Status.NEW).update(
-            status=CandidateResume.Status.SCREENED, status_updated_at=timezone.now()
+        update_status(
+            ids,
+            run.organization_id,
+            CandidateResume.Status.SCREENED,
+            only_from={CandidateResume.Status.NEW},
         )
     return run
 
 
-def _sync_resume_status(results, shortlisted: bool):
-    now = timezone.now()
+def _sync_resume_status(run: ScreeningRun, results, shortlisted: bool):
     ids = [result.resume_id for result in results]
     if shortlisted:
-        CandidateResume.objects.filter(pk__in=ids).exclude(
-            status=CandidateResume.Status.SHORTLISTED
-        ).update(status=CandidateResume.Status.SHORTLISTED, status_updated_at=now)
+        update_status(ids, run.organization_id, CandidateResume.Status.SHORTLISTED)
     else:
-        CandidateResume.objects.filter(
-            pk__in=ids, status=CandidateResume.Status.SHORTLISTED
-        ).update(status=CandidateResume.Status.SCREENED, status_updated_at=now)
+        update_status(
+            ids,
+            run.organization_id,
+            CandidateResume.Status.SCREENED,
+            only_from={CandidateResume.Status.SHORTLISTED},
+        )
 
 
 def shortlist_by_range(run: ScreeningRun, min_score: float, max_score: float, top_n: int) -> int:
@@ -84,8 +87,8 @@ def shortlist_by_range(run: ScreeningRun, min_score: float, max_score: float, to
         removed = [r for r in results if r.shortlisted and r.pk not in selected_ids]
         run.results.update(shortlisted=False)
         run.results.filter(pk__in=selected_ids).update(shortlisted=True)
-        _sync_resume_status(removed, shortlisted=False)
-        _sync_resume_status(selected, shortlisted=True)
+        _sync_resume_status(run, removed, shortlisted=False)
+        _sync_resume_status(run, selected, shortlisted=True)
     return len(selected)
 
 
@@ -93,5 +96,5 @@ def set_shortlisted(run: ScreeningRun, result_ids, shortlisted: bool) -> int:
     with transaction.atomic():
         results = list(run.results.filter(pk__in=result_ids))
         run.results.filter(pk__in=[r.pk for r in results]).update(shortlisted=shortlisted)
-        _sync_resume_status(results, shortlisted=shortlisted)
+        _sync_resume_status(run, results, shortlisted=shortlisted)
     return len(results)

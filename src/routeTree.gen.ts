@@ -24,6 +24,7 @@ import { Route as ApplicationsRouteImport } from './routes/applications'
 import { Route as AssistantRouteImport } from './routes/assistant'
 import { Route as BrowseCandidatesRouteImport } from './routes/browse-candidates'
 import { Route as BrowseJobsRouteImport } from './routes/browse-jobs'
+import { Route as CandidateTrackingRouteImport } from './routes/candidate-tracking'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as ExternalSearchRouteImport } from './routes/external-search'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
@@ -33,7 +34,9 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as ManageJobsRouteImport } from './routes/manage-jobs'
 import { Route as MyApplicationsRouteImport } from './routes/my-applications'
 import { Route as MyResumesRouteImport } from './routes/my-resumes'
+import { Route as MyTrackingRouteImport } from './routes/my-tracking'
 import { Route as NotificationsRouteImport } from './routes/notifications'
+import { Route as OrganizationRouteImport } from './routes/organization'
 import { Route as PipelineRouteImport } from './routes/pipeline'
 import { Route as PlatformAnalyticsRouteImport } from './routes/platform-analytics'
 import { Route as PostJobRouteImport } from './routes/post-job'
@@ -122,6 +125,11 @@ const BrowseJobsRoute = BrowseJobsRouteImport.update({
   path: '/browse-jobs',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CandidateTrackingRoute = CandidateTrackingRouteImport.update({
+  id: '/candidate-tracking',
+  path: '/candidate-tracking',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DashboardRoute = DashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
@@ -167,9 +175,19 @@ const MyResumesRoute = MyResumesRouteImport.update({
   path: '/my-resumes',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MyTrackingRoute = MyTrackingRouteImport.update({
+  id: '/my-tracking',
+  path: '/my-tracking',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const NotificationsRoute = NotificationsRouteImport.update({
   id: '/notifications',
   path: '/notifications',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OrganizationRoute = OrganizationRouteImport.update({
+  id: '/organization',
+  path: '/organization',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PipelineRoute = PipelineRouteImport.update({
@@ -249,6 +267,7 @@ export interface FileRoutesByFullPath {
   '/assistant': typeof AssistantRoute
   '/browse-candidates': typeof BrowseCandidatesRoute
   '/browse-jobs': typeof BrowseJobsRoute
+  '/candidate-tracking': typeof CandidateTrackingRoute
   '/dashboard': typeof DashboardRoute
   '/external-search': typeof ExternalSearchRoute
   '/forgot-password': typeof ForgotPasswordRoute
@@ -258,7 +277,9 @@ export interface FileRoutesByFullPath {
   '/manage-jobs': typeof ManageJobsRoute
   '/my-applications': typeof MyApplicationsRoute
   '/my-resumes': typeof MyResumesRoute
+  '/my-tracking': typeof MyTrackingRoute
   '/notifications': typeof NotificationsRoute
+  '/organization': typeof OrganizationRoute
   '/pipeline': typeof PipelineRoute
   '/platform-analytics': typeof PlatformAnalyticsRoute
   '/post-job': typeof PostJobRoute
@@ -288,6 +309,7 @@ export interface FileRoutesByTo {
   '/assistant': typeof AssistantRoute
   '/browse-candidates': typeof BrowseCandidatesRoute
   '/browse-jobs': typeof BrowseJobsRoute
+  '/candidate-tracking': typeof CandidateTrackingRoute
   '/dashboard': typeof DashboardRoute
   '/external-search': typeof ExternalSearchRoute
   '/forgot-password': typeof ForgotPasswordRoute
@@ -297,7 +319,9 @@ export interface FileRoutesByTo {
   '/manage-jobs': typeof ManageJobsRoute
   '/my-applications': typeof MyApplicationsRoute
   '/my-resumes': typeof MyResumesRoute
+  '/my-tracking': typeof MyTrackingRoute
   '/notifications': typeof NotificationsRoute
+  '/organization': typeof OrganizationRoute
   '/pipeline': typeof PipelineRoute
   '/platform-analytics': typeof PlatformAnalyticsRoute
   '/post-job': typeof PostJobRoute
@@ -328,6 +352,7 @@ export interface FileRoutesById {
   '/assistant': typeof AssistantRoute
   '/browse-candidates': typeof BrowseCandidatesRoute
   '/browse-jobs': typeof BrowseJobsRoute
+  '/candidate-tracking': typeof CandidateTrackingRoute
   '/dashboard': typeof DashboardRoute
   '/external-search': typeof ExternalSearchRoute
   '/forgot-password': typeof ForgotPasswordRoute
@@ -337,7 +362,9 @@ export interface FileRoutesById {
   '/manage-jobs': typeof ManageJobsRoute
   '/my-applications': typeof MyApplicationsRoute
   '/my-resumes': typeof MyResumesRoute
+  '/my-tracking': typeof MyTrackingRoute
   '/notifications': typeof NotificationsRoute
+  '/organization': typeof OrganizationRoute
   '/pipeline': typeof PipelineRoute
   '/platform-analytics': typeof PlatformAnalyticsRoute
   '/post-job': typeof PostJobRoute
@@ -369,6 +396,7 @@ export interface FileRouteTypes {
     | '/assistant'
     | '/browse-candidates'
     | '/browse-jobs'
+    | '/candidate-tracking'
     | '/dashboard'
     | '/external-search'
     | '/forgot-password'
@@ -378,7 +406,9 @@ export interface FileRouteTypes {
     | '/manage-jobs'
     | '/my-applications'
     | '/my-resumes'
+    | '/my-tracking'
     | '/notifications'
+    | '/organization'
     | '/pipeline'
     | '/platform-analytics'
     | '/post-job'
@@ -408,6 +438,7 @@ export interface FileRouteTypes {
     | '/assistant'
     | '/browse-candidates'
     | '/browse-jobs'
+    | '/candidate-tracking'
     | '/dashboard'
     | '/external-search'
     | '/forgot-password'
@@ -417,7 +448,9 @@ export interface FileRouteTypes {
     | '/manage-jobs'
     | '/my-applications'
     | '/my-resumes'
+    | '/my-tracking'
     | '/notifications'
+    | '/organization'
     | '/pipeline'
     | '/platform-analytics'
     | '/post-job'
@@ -447,6 +480,7 @@ export interface FileRouteTypes {
     | '/assistant'
     | '/browse-candidates'
     | '/browse-jobs'
+    | '/candidate-tracking'
     | '/dashboard'
     | '/external-search'
     | '/forgot-password'
@@ -456,7 +490,9 @@ export interface FileRouteTypes {
     | '/manage-jobs'
     | '/my-applications'
     | '/my-resumes'
+    | '/my-tracking'
     | '/notifications'
+    | '/organization'
     | '/pipeline'
     | '/platform-analytics'
     | '/post-job'
@@ -487,6 +523,7 @@ export interface RootRouteChildren {
   AssistantRoute: typeof AssistantRoute
   BrowseCandidatesRoute: typeof BrowseCandidatesRoute
   BrowseJobsRoute: typeof BrowseJobsRoute
+  CandidateTrackingRoute: typeof CandidateTrackingRoute
   DashboardRoute: typeof DashboardRoute
   ExternalSearchRoute: typeof ExternalSearchRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
@@ -496,7 +533,9 @@ export interface RootRouteChildren {
   ManageJobsRoute: typeof ManageJobsRoute
   MyApplicationsRoute: typeof MyApplicationsRoute
   MyResumesRoute: typeof MyResumesRoute
+  MyTrackingRoute: typeof MyTrackingRoute
   NotificationsRoute: typeof NotificationsRoute
+  OrganizationRoute: typeof OrganizationRoute
   PipelineRoute: typeof PipelineRoute
   PlatformAnalyticsRoute: typeof PlatformAnalyticsRoute
   PostJobRoute: typeof PostJobRoute
@@ -618,6 +657,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BrowseJobsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/candidate-tracking': {
+      id: '/candidate-tracking'
+      path: '/candidate-tracking'
+      fullPath: '/candidate-tracking'
+      preLoaderRoute: typeof CandidateTrackingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/dashboard': {
       id: '/dashboard'
       path: '/dashboard'
@@ -681,11 +727,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MyResumesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/my-tracking': {
+      id: '/my-tracking'
+      path: '/my-tracking'
+      fullPath: '/my-tracking'
+      preLoaderRoute: typeof MyTrackingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/notifications': {
       id: '/notifications'
       path: '/notifications'
       fullPath: '/notifications'
       preLoaderRoute: typeof NotificationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/organization': {
+      id: '/organization'
+      path: '/organization'
+      fullPath: '/organization'
+      preLoaderRoute: typeof OrganizationRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pipeline': {
@@ -791,6 +851,7 @@ const rootRouteChildren: RootRouteChildren = {
   AssistantRoute: AssistantRoute,
   BrowseCandidatesRoute: BrowseCandidatesRoute,
   BrowseJobsRoute: BrowseJobsRoute,
+  CandidateTrackingRoute: CandidateTrackingRoute,
   DashboardRoute: DashboardRoute,
   ExternalSearchRoute: ExternalSearchRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
@@ -800,7 +861,9 @@ const rootRouteChildren: RootRouteChildren = {
   ManageJobsRoute: ManageJobsRoute,
   MyApplicationsRoute: MyApplicationsRoute,
   MyResumesRoute: MyResumesRoute,
+  MyTrackingRoute: MyTrackingRoute,
   NotificationsRoute: NotificationsRoute,
+  OrganizationRoute: OrganizationRoute,
   PipelineRoute: PipelineRoute,
   PlatformAnalyticsRoute: PlatformAnalyticsRoute,
   PostJobRoute: PostJobRoute,

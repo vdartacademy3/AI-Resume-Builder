@@ -31,6 +31,7 @@ class RecruitingTestCase(APITestCase):
             JOB_SEARCH_COUNTRY="India",
             ADZUNA_APP_ID="",
             ADZUNA_APP_KEY="",
+            RECRUITER_EMAIL_DOMAINS=set(),
         )
         self.media_override.enable()
         self.recruiter = User.objects.create_user("recruiter", "r@example.com", "pw")

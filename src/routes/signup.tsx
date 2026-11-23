@@ -10,8 +10,29 @@ import { getApiErrorMessage, requestAuth } from "@/lib/resumeApi";
 import { AuthShell, PasswordField, StrengthMeter } from "@/components/auth/AuthShell";
 
 export const Route = createFileRoute("/signup")({
+  validateSearch: (search: Record<string, unknown>): { role?: "recruiter" | "candidate" } =>
+    search.role === "recruiter" || search.role === "candidate" ? { role: search.role } : {},
   component: SignupPage,
 });
+
+// Personal mailboxes; recruiters must use their company address (the server enforces this too).
+const FREE_DOMAINS = new Set([
+  "gmail.com",
+  "googlemail.com",
+  "yahoo.com",
+  "yahoo.co.in",
+  "outlook.com",
+  "hotmail.com",
+  "live.com",
+  "icloud.com",
+  "aol.com",
+  "protonmail.com",
+  "proton.me",
+  "rediffmail.com",
+  "zoho.com",
+  "gmx.com",
+  "yandex.com",
+]);
 
 type Errors = {
   username?: string;
@@ -28,7 +49,8 @@ function SignupPage() {
   const [confirm, setConfirm] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [loading, setLoading] = useState(false);
-  const [role, setRole] = useState<"candidate" | "recruiter">("candidate");
+  const { role: initialRole } = Route.useSearch();
+  const [role, setRole] = useState<"candidate" | "recruiter">(initialRole ?? "candidate");
   const { login } = useAuth();
   const navigate = useNavigate();
 
@@ -37,6 +59,11 @@ function SignupPage() {
     if (!username.trim()) next.username = "Choose a username.";
     if (!email.trim()) next.email = "Enter your email.";
     else if (!/^\S+@\S+\.\S+$/.test(email.trim())) next.email = "Enter a valid email address.";
+    else if (
+      role === "recruiter" &&
+      FREE_DOMAINS.has(email.trim().split("@").pop()?.toLowerCase() ?? "")
+    )
+      next.email = "Recruiters must use their official company email, for example name@vdart.com.";
     if (password.length < 8) next.password = "Use at least 8 characters.";
     if (confirm !== password) next.confirm = "Passwords do not match.";
     return next;
@@ -58,7 +85,10 @@ function SignupPage() {
       });
       login(user.username, user.token, user.email, user.is_staff, user.role);
       toast.success("Account created and signed in");
-      void navigate({ to: user.role === "recruiter" ? "/talent-pool" : "/" });
+      if (user.organization) {
+        toast.success(`You joined the ${user.organization.name} recruiter workspace.`);
+      }
+      void navigate({ to: user.role === "recruiter" ? "/dashboard" : "/" });
     } catch (err) {
       const message = getApiErrorMessage(err, "Signup failed");
       setErrors({ form: message });
@@ -99,7 +129,7 @@ function SignupPage() {
           <div className="mt-1.5 grid grid-cols-2 gap-2">
             {(
               [
-                ["candidate", "Job seeker", UserRound],
+                ["candidate", "Candidate", UserRound],
                 ["recruiter", "Recruiter", Briefcase],
               ] as const
             ).map(([value, label, Icon]) => (
@@ -117,8 +147,9 @@ function SignupPage() {
           </div>
           {role === "recruiter" && (
             <p className="mt-1.5 text-xs text-muted-foreground">
-              Recruiters can sign up with any email address. You will see the talent pool, screening
-              and analytics right after creating your account.
+              Use your official company email (for example name@vdart.com). You join your company's
+              private recruiter workspace and share its jobs, candidates and tracking with your
+              colleagues. Personal addresses such as Gmail are not accepted.
             </p>
           )}
         </fieldset>
@@ -140,7 +171,7 @@ function SignupPage() {
           )}
         </div>
         <div>
-          <Label htmlFor="signup-email">Email</Label>
+          <Label htmlFor="signup-email">{role === "recruiter" ? "Work email" : "Email"}</Label>
           <Input
             id="signup-email"
             type="email"

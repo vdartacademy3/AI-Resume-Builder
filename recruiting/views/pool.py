@@ -11,7 +11,6 @@ from rest_framework.views import APIView
 
 from accounts.permissions import IsRecruiter
 
-from ..models import CandidateResume
 from ..serializers import (
     CandidateResumeDetailSerializer,
     CandidateResumeListSerializer,
@@ -20,7 +19,9 @@ from ..serializers import (
 )
 from ..services import drive
 from ..services.excel import pool_workbook
+from ..serializers import scope_context
 from ..services.ingest import ingest_item, ingest_uploads, summarize
+from ..services.scope import pool_for, update_status
 from .common import StandardPagination, create_builder_resume, resume_file_response, xlsx_response
 
 RECRUITER = [permissions.IsAuthenticated, IsRecruiter]
@@ -39,8 +40,8 @@ def _number(value):
         return None
 
 
-def filtered_resumes(params):
-    queryset = CandidateResume.objects.select_related("owner__candidate_profile")
+def filtered_resumes(params, user):
+    queryset = pool_for(user).select_related("owner__candidate_profile")
     search = params.get("search", "").strip()
     if search:
         queryset = queryset.filter(
@@ -54,6 +55,10 @@ def filtered_resumes(params):
         )
     if params.get("location"):
         queryset = queryset.filter(location__icontains=params["location"].strip())
+    if params.get("certification"):
+        queryset = queryset.filter(certifications__icontains=params["certification"].strip())
+    if params.get("category"):
+        queryset = queryset.filter(predicted_category__iexact=params["category"].strip())
     if params.get("education"):
         term = params["education"].strip()
         queryset = queryset.filter(
@@ -72,7 +77,7 @@ def filtered_resumes(params):
     elif params.get("origin") == "uploaded":
         queryset = queryset.filter(owner__isnull=True)
     if params.get("status"):
-        queryset = queryset.filter(status=params["status"])
+        queryset = queryset.filter(org_status=params["status"])
     if params.get("qualification"):
         queryset = queryset.filter(qualification=params["qualification"])
     if params.get("source"):
@@ -90,10 +95,12 @@ class ResumeListView(APIView):
     permission_classes = RECRUITER
 
     def get(self, request):
-        queryset = filtered_resumes(request.query_params)
+        queryset = filtered_resumes(request.query_params, request.user)
         paginator = StandardPagination()
         page = paginator.paginate_queryset(queryset, request, view=self)
-        return paginator.get_paginated_response(CandidateResumeListSerializer(page, many=True).data)
+        return paginator.get_paginated_response(
+            CandidateResumeListSerializer(page, many=True, context=scope_context(request.user)).data
+        )
 
 
 class ResumeUploadView(APIView):
@@ -152,13 +159,15 @@ class ResumeDetailView(APIView):
     permission_classes = RECRUITER
 
     def get_object(self, pk):
-        return CandidateResume.objects.filter(pk=pk).first()
+        return pool_for(self.request.user).filter(pk=pk).first()
 
     def get(self, request, pk):
         resume = self.get_object(pk)
         if resume is None:
             return Response({"error": "Resume not found."}, status=status.HTTP_404_NOT_FOUND)
-        return Response(CandidateResumeDetailSerializer(resume).data)
+        return Response(
+            CandidateResumeDetailSerializer(resume, context=scope_context(request.user)).data
+        )
 
     def patch(self, request, pk):
         resume = self.get_object(pk)
@@ -166,15 +175,21 @@ class ResumeDetailView(APIView):
             return Response({"error": "Resume not found."}, status=status.HTTP_404_NOT_FOUND)
         serializer = ResumeStatusSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        resume.status = serializer.validated_data["status"]
-        resume.status_updated_at = timezone.now()
-        resume.save(update_fields=["status", "status_updated_at", "updated_at"])
-        return Response(CandidateResumeDetailSerializer(resume).data)
+        context = scope_context(request.user)
+        update_status([resume.pk], context["org_id"], serializer.validated_data["status"])
+        resume = self.get_object(pk)
+        return Response(CandidateResumeDetailSerializer(resume, context=context).data)
 
     def delete(self, request, pk):
         resume = self.get_object(pk)
         if resume is None:
             return Response({"error": "Resume not found."}, status=status.HTTP_404_NOT_FOUND)
+        if resume.owner_id and not request.user.is_staff:
+            # A candidate's own upload is not this organisation's to delete.
+            return Response(
+                {"error": "This resume belongs to a registered candidate and cannot be deleted."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         resume.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -183,7 +198,7 @@ class ResumeFileView(APIView):
     permission_classes = RECRUITER
 
     def get(self, request, pk):
-        resume = CandidateResume.objects.filter(pk=pk).first()
+        resume = pool_for(request.user).filter(pk=pk).first()
         if resume is None:
             return Response({"error": "Resume not found."}, status=status.HTTP_404_NOT_FOUND)
         return resume_file_response(resume)
@@ -193,7 +208,7 @@ class ResumeExportView(APIView):
     permission_classes = RECRUITER
 
     def get(self, request):
-        resumes = list(filtered_resumes(request.query_params)[:5000])
+        resumes = list(filtered_resumes(request.query_params, request.user)[:5000])
         if not resumes:
             return Response(
                 {"error": "There are no resumes to export."}, status=status.HTTP_400_BAD_REQUEST
@@ -207,7 +222,7 @@ class ResumeToBuilderView(APIView):
     parser_classes = [JSONParser]
 
     def post(self, request, pk):
-        resume = CandidateResume.objects.filter(pk=pk).first()
+        resume = pool_for(request.user).filter(pk=pk).first()
         if resume is None:
             return Response({"error": "Resume not found."}, status=status.HTTP_404_NOT_FOUND)
         created, error = create_builder_resume(resume, request)

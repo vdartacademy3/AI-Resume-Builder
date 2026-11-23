@@ -3,6 +3,7 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 
+from accounts.orgs import org_id_of, org_of
 from accounts.roles import is_candidate, is_recruiter
 
 from ..models import JobPost
@@ -30,16 +31,22 @@ def not_found(what="That item") -> Response:
 
 
 def managed_jobs(user):
-    """Jobs this user may manage: all for administrators, own posts for recruiters."""
+    """Jobs this user may manage: all for administrators, their organisation's for recruiters."""
     if user.is_staff:
         return JobPost.objects.all()
     if is_recruiter(user):
-        return JobPost.objects.filter(recruiter=user)
+        org_id = org_id_of(user)
+        return JobPost.objects.filter(organization_id=org_id) if org_id else JobPost.objects.none()
     return JobPost.objects.none()
 
 
 def can_manage(user, job) -> bool:
-    return user.is_staff or (is_recruiter(user) and job.recruiter_id == user.pk)
+    """Administrators, and approved recruiters of the organisation that owns the job."""
+    if user.is_staff:
+        return True
+    return bool(
+        is_recruiter(user) and job.organization_id and job.organization_id == org_id_of(user)
+    )
 
 
 def number(value, cast=float):
@@ -59,4 +66,6 @@ __all__ = [
     "managed_jobs",
     "not_found",
     "number",
+    "org_id_of",
+    "org_of",
 ]

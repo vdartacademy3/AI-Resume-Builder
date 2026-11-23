@@ -81,7 +81,7 @@ export function PortalFrame({ children }: { children: ReactNode }) {
  * menu shows the same items on small screens), the platform announcement and the page itself.
  */
 export function AppShell({ children }: { children: ReactNode }) {
-  const { isAuthenticated, role, approved } = useAuth();
+  const { isAuthenticated, role, approved, organization } = useAuth();
   const { unread, announcement } = usePortalPulse(isAuthenticated);
   const [paletteOpen, setPaletteOpen] = useState(false);
   useEffect(() => {
@@ -102,6 +102,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside className="no-print sticky top-16 hidden h-[calc(100vh-4rem)] w-64 shrink-0 overflow-y-auto border-r border-border px-3 py-6 lg:block">
         <p className="mb-4 px-3 font-display text-xs font-bold uppercase tracking-[0.18em] text-primary">
           {PORTAL_LABEL[role ?? "candidate"]}
+          {role === "recruiter" && organization && (
+            <span className="mt-1 block truncate font-sans text-[0.7rem] font-semibold normal-case tracking-normal text-muted-foreground">
+              {organization.name} workspace
+            </span>
+          )}
         </p>
         <button
           type="button"

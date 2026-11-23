@@ -216,6 +216,66 @@ SKILL_ALIASES: dict[str, tuple[str, ...]] = {
     "CRM": (),
     "Recruitment": ("talent acquisition", "recruiting"),
     "Customer Service": ("customer support",),
+    # Human resources
+    "Sourcing": ("candidate sourcing", "boolean search", "headhunting"),
+    "Onboarding": ("employee onboarding", "induction"),
+    "Payroll": ("payroll processing", "payroll management"),
+    "Employee Relations": ("employee engagement", "grievance handling"),
+    "HR Operations": ("hr operations", "human resources operations", "hr generalist"),
+    "HRMS": ("hris", "human resource management system"),
+    "Performance Management": ("performance appraisal", "appraisals", "kra", "kpi setting"),
+    "Compensation and Benefits": ("compensation & benefits", "benefits administration"),
+    "Training and Development": ("learning and development", "learning & development"),
+    "Statutory Compliance": ("labour law", "labor law", "labour laws", "labor laws"),
+    "Employer Branding": (),
+    # Marketing
+    "Social Media Marketing": ("social media", "smm", "social media management"),
+    "SEM": ("search engine marketing", "google ads", "ppc", "pay per click", "adwords"),
+    "Email Marketing": ("mailchimp",),
+    "Content Marketing": (),
+    "Copywriting": ("copy writing",),
+    "Brand Management": ("branding", "brand strategy"),
+    "Market Research": ("market analysis", "competitor analysis", "competitive analysis"),
+    "Campaign Management": ("marketing campaigns", "campaign planning"),
+    "Marketing Automation": ("hubspot", "marketo"),
+    "Google Analytics": ("ga4",),
+    "Lead Generation": ("lead gen", "demand generation"),
+    "Event Management": ("event planning",),
+    "Public Relations": ("media relations",),
+    "Product Marketing": ("go-to-market", "gtm strategy"),
+    # Sales
+    "Business Development": ("business development executive", "new business development"),
+    "B2B Sales": ("b2b sales executive", "b2b sales manager"),
+    "B2C Sales": (),
+    "Inside Sales": ("tele sales", "telesales"),
+    "Field Sales": (),
+    "Cold Calling": ("cold calls",),
+    "Account Management": ("key account management", "key accounts"),
+    "Client Relationship Management": ("client relationship", "relationship management"),
+    "Sales Pipeline Management": ("pipeline management", "sales pipeline"),
+    "Channel Sales": ("channel partners", "channel management", "dealer management"),
+    "Retail Sales": ("retail store sales", "store sales"),
+    "Target Achievement": ("sales targets", "revenue targets", "quota attainment"),
+    # Finance and accounts
+    "Accounts Payable": ("vendor payments",),
+    "Accounts Receivable": ("receivables", "debt collection", "payment collection"),
+    "Bookkeeping": ("book keeping",),
+    "Bank Reconciliation": ("bank reconciliations", "account reconciliation", "brs"),
+    "General Ledger": ("gl accounting", "ledger management"),
+    "Financial Reporting": ("financial statements", "p&l", "balance sheet"),
+    "MIS Reporting": ("mis reports", "mis"),
+    "TDS": ("tax deducted at source",),
+    "Cost Accounting": ("costing",),
+    "Variance Analysis": (),
+    "IFRS": ("ind as",),
+    "Credit Analysis": ("credit appraisal", "credit assessment"),
+    # Operations
+    "Vendor Management": ("supplier management",),
+    "Procurement": ("purchasing", "sourcing and procurement"),
+    "Supply Chain Management": ("supply chain",),
+    "Logistics": (),
+    "Inventory Management": ("inventory control", "stock management"),
+    "Data Entry": (),
     "MS Office": ("microsoft office", "ms-office"),
     "PowerPoint": ("ms powerpoint",),
     "Word": ("ms word", "microsoft word"),
@@ -229,6 +289,33 @@ SKILL_ALIASES: dict[str, tuple[str, ...]] = {
     "Negotiation": (),
     "Presentation Skills": (),
 }
+
+# Everything listed before business analysis is a technical skill (languages, frameworks, data,
+# cloud, DevOps, testing). Used to tell technical from non-technical profiles.
+_NAMES = list(SKILL_ALIASES)
+TECHNICAL_SKILLS = frozenset(_NAMES[: _NAMES.index("Business Analysis")]) | {
+    "Salesforce",
+    "SAP",
+    "ServiceNow",
+    "Android",
+    "iOS",
+    "React Native",
+    "Flutter",
+    "Cybersecurity",
+    "Networking",
+    "OAuth",
+    "AutoCAD",
+}
+
+
+def role_type(skills) -> str:
+    """``technical`` when at least a third of the skills are technical, else ``non_technical``."""
+    names = [s for s in skills or [] if s]
+    if not names:
+        return ""
+    technical = sum(1 for s in names if s in TECHNICAL_SKILLS)
+    return "technical" if technical * 3 >= len(names) else "non_technical"
+
 
 # Very short or ambiguous names that are only trusted inside an explicit skills list.
 LIST_ONLY_SKILLS = {"C", "R", "Go", "Word", "Sales", "Rally", "Communication", "Statistics"}

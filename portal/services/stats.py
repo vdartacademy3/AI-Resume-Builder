@@ -14,6 +14,8 @@ from accounts.models import Profile
 from recruiting.models import CandidateResume
 
 from ..models import (
+    CandidateEmail,
+    PAST_SHORTLIST,
     ActivityLog,
     Application,
     CandidateProfile,
@@ -29,7 +31,6 @@ from .matching import score_candidate
 
 User = get_user_model()
 S = Application.Status
-PAST_SHORTLIST = [S.SHORTLISTED, S.INTERVIEW, S.OFFERED, S.HIRED]
 
 
 def public_jobs():
@@ -108,6 +109,8 @@ def candidate_dashboard(user) -> dict:
             profile.completion(has_resume=resume is not None) if profile else (10 if resume else 0)
         ),
         "resume_count": resumes.count(),
+        "job_status": profile.job_status if profile else "",
+        "has_applied": applications.exists(),
         "recent_applications": [_application_row(a) for a in applications[:5]],
         "upcoming_interviews": [
             _interview_row(i)
@@ -119,16 +122,25 @@ def candidate_dashboard(user) -> dict:
 
 def recruiter_dashboard(user) -> dict:
     close_expired_jobs()
-    jobs = JobPost.objects.filter(recruiter=user)
-    applications = Application.objects.filter(job__recruiter=user).select_related(
+    from accounts.orgs import org_of
+
+    organization = org_of(user)
+    org_id = organization.pk if organization else -1
+    jobs = JobPost.objects.filter(organization_id=org_id)
+    applications = Application.objects.filter(job__organization_id=org_id).select_related(
         "job", "candidate"
     )
     counts = Counter(applications.values_list("status", flat=True))
-    interviews = Interview.objects.filter(application__job__recruiter=user)
+    interviews = Interview.objects.filter(application__job__organization_id=org_id)
+    pool = CandidateResume.objects.filter(Q(organization_id=org_id) | Q(owner__isnull=False))
     return {
         "role": "recruiter",
+        "organization": organization.name if organization else "",
+        "organization_domain": organization.domain if organization else "",
+        "team_size": organization.members.count() if organization else 1,
+        "has_messages": CandidateEmail.objects.filter(organization_id=org_id).exists(),
         "stats": {
-            "candidates": CandidateResume.objects.count(),
+            "candidates": pool.count(),
             "eligible": applications.filter(eligible=True)
             .exclude(status=S.WITHDRAWN)
             .values("candidate")

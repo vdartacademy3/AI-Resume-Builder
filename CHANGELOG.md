@@ -12,13 +12,34 @@ Notable changes are documented here. This project follows
 - Saved jobs, application timelines, a clickable profile checklist, automatic closing of expired posts (`close_expired_jobs`).
 - Admin user detail drawer and CSV exports of users and the activity log; a Ctrl+K command palette; a branded 404 page; remembered filters.
 - `scripts/e2e-portals.mjs` browser test and `create_e2e_users` command.
+- Organisation workspaces: recruiters register and sign in with their company email and share their domain's private workspace (jobs, applications, talent pool, screenings, emails, tracking); free mailboxes are refused; My Organisation page; organisation shown to admins.
+- Candidate Tracking for recruiters and My Progress for candidates: 13 recruitment stages, progress tracker, dated history with who and notes, stage counts and filters; both sides see the same progress.
+- Integrated email: templates, sending from the platform (in-portal delivery when SMTP is not set), conversation history per candidate, candidate replies in the portal, logged replies and an optional IMAP import (`fetch_candidate_replies`); replies analysed by an AI model or keyword rules, with stage suggestions a recruiter must approve.
+- Candidate search for non-technical roles: HR, marketing, sales, finance and operations skills; certifications and job preferences on profiles; filters by qualification, certification, preference and technical vs non-technical; ranking against a job and an AI fit assessment. GitHub stays an optional source for technical roles.
+- Three more external candidate sources besides GitHub: GitLab and Stack Overflow (software roles) and ORCID, which covers every field (civil, mechanical and other engineers, scientists, academics) so external search is no longer software-only. All are keyless except GitLab (free read-only token), and all are toggleable and testable in Admin > API Integrations.
+- Candidate job status (Open to work, Open to offers, Not looking, Hired) on the profile, shown to recruiters with an Available filter; hired and not-looking candidates rank last; hiring a candidate sets it to Hired.
+- Landing page with separate entry points, registration and log-in for recruiters and candidates.
 - Browse Jobs > From job boards: one live listing from Himalayas, Remotive, Jobicy, Arbeitnow and optional Adzuna, with de-duplication, expired listings hidden, country handling per board, filters, relevance or newest sorting, pagination, bookmarks, refresh, a 10-minute cache and a status chip per board.
 - Browse Candidates for recruiters with an Internal tab (registered candidates with preferred role, availability, skills, experience, education, resume and contact privacy) and an External tab (GitHub). The old `/external-search` address redirects there.
 - Candidate profile fields: preferred role and availability.
 - Admin API Integrations redesigned as cards with status, masked keys, settings, on/off switches, connection tests and set-up steps; the default job-search country can be changed there.
 
+### Changed
+
+- "Job seeker" is now "Candidate" everywhere. Application stages `interview` and `offered` became `interview_scheduled` and `offer_sent` (existing data migrated).
+
 ### Fixed
 
+- Joining an existing company workspace now needs a colleague's (or an administrator's) approval, so typing someone else's company address no longer gives access to their data.
+- Recruiters with a personal email lose recruiter access everywhere, not only at sign-in (old tokens no longer work).
+- A rejected account update no longer moves a recruiter into another organisation.
+- Replies on jobs posted by an administrator notified every user; talent-pool replies could be filed under another organisation.
+- Candidates could see counters taken from the recruiter-only reply analysis.
+- Talent-pool and screening exports showed another organisation's status and the contact details of candidates who hid them.
+- An out-of-date reply suggestion could move a candidate backwards; it is now refused.
+- Withdrawals reach every recruiter of the organisation; interview clashes are checked against the scheduling recruiter's calendar.
+- Screening and shortlisting large pools no longer run thousands of queries.
+- The candidate dashboard's Shortlisted card used old stage names; small badge text now meets contrast requirements.
 - Rescheduling could move an interview into the past; recruiters could be double-booked.
 - A recruiter's job edit was partly saved when it also tried to hide the post.
 - Expired posts still counted as open in recruiter views.
